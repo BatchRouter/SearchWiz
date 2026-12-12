@@ -244,7 +244,7 @@ fn cumulative_exclusions_apply_to_rebuilds_and_file_updates() {
     let root = base.join("scan");
     let profile = root.join("profile");
     let storage_parent = root.join("storage-parent");
-    let storage = storage_parent.join(".findwiz");
+    let storage = storage_parent.join(".searchwiz");
     fs::create_dir_all(&profile).unwrap();
     fs::create_dir_all(&storage).unwrap();
     let profile_file = profile.join("exclude-profile.txt");
@@ -503,9 +503,9 @@ fn windows_root_alias_is_deduplicated_and_case_change_reconciles() {
 
 #[cfg(windows)]
 #[test]
-#[ignore = "requires a writable SMB fixture in FINDWIZ_TEST_UNC_DIR"]
+#[ignore = "requires a writable SMB fixture in SEARCHWIZ_TEST_UNC_DIR"]
 fn windows_unc_crawl_and_file_delta() {
-    let share = PathBuf::from(std::env::var_os("FINDWIZ_TEST_UNC_DIR").unwrap());
+    let share = PathBuf::from(std::env::var_os("SEARCHWIZ_TEST_UNC_DIR").unwrap());
     assert!(Mounts::read().is_network(&share));
     let remote_fixture = tempfile::tempdir_in(share).unwrap();
     let (_temp, base) = fixture();

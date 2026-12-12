@@ -3,6 +3,7 @@
 
 pub(crate) mod boundary;
 mod live;
+mod native_path;
 mod storage;
 mod wal;
 #[cfg(windows)]
@@ -24,6 +25,7 @@ use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, Metadata};
 use caseless::Caseless;
+use native_path::{indexed_parts, read_joined, read_path};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Row, Statement, TransactionBehavior, params,
 };
@@ -33,7 +35,7 @@ use unicode_normalization::UnicodeNormalization;
 use windows_dirs::read_entries;
 
 const APPLICATION_ID: i32 = 0x4649_4e44;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 const SEARCH_BATCH: i64 = 8192;
 const MAX_ISSUES: usize = 32;
 const MAX_DEPTH: usize = 128;
@@ -44,18 +46,31 @@ const SCHEMA: &str = "
         path BLOB NOT NULL UNIQUE,
         entry_count INTEGER NOT NULL DEFAULT 0
     );
+";
+
+const ENTRY_SCHEMA: &str = "
+    CREATE TABLE path_parents (
+        id INTEGER PRIMARY KEY,
+        path BLOB NOT NULL UNIQUE
+    );
     CREATE TABLE entries (
         id INTEGER PRIMARY KEY,
         root_id INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        parent_id INTEGER NOT NULL REFERENCES path_parents(id),
         path BLOB NOT NULL,
         search_key TEXT NOT NULL,
-        kind INTEGER NOT NULL
+        kind INTEGER NOT NULL,
+        UNIQUE(parent_id, path)
     );
     CREATE INDEX entries_by_root ON entries(root_id);
     CREATE INDEX entries_by_name ON entries(search_key);
     CREATE VIRTUAL TABLE name_search USING fts5(
-        search_key, content='entries', content_rowid='id', tokenize='trigram case_sensitive 1'
+        search_key, content='entries', content_rowid='id', tokenize='trigram case_sensitive 1',
+        detail=none, columnsize=0
     );
+    CREATE TRIGGER clean_path_parent AFTER DELETE ON entries
+    WHEN NOT EXISTS(SELECT 1 FROM entries WHERE parent_id=OLD.parent_id)
+    BEGIN DELETE FROM path_parents WHERE id=OLD.parent_id; END;
 ";
 
 #[derive(Debug)]
@@ -83,7 +98,7 @@ impl fmt::Display for IndexError {
                 )
             }
             Self::UnsupportedDatabase => {
-                write!(out, "This database is not a supported FindWiz index")
+                write!(out, "This database is not a supported SearchWiz index")
             }
             Self::Root { path, source } => {
                 write!(out, "Unable to index {}: {source}", path.display())
@@ -164,6 +179,8 @@ pub struct Index {
     db: Connection,
     excluded: Vec<ExcludedDirectory>,
     writable_wal: Option<PathBuf>,
+    // A pre-upgrade reader can observe an upgrade committed by the writer.
+    legacy_reader: bool,
 }
 
 impl Index {
@@ -185,7 +202,7 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let db = Connection::open_with_flags(database_path(path)?, flags)?;
         db.busy_timeout(Duration::ZERO)?;
-        if matches!(database_version(&db)?, (APPLICATION_ID, 1 | SCHEMA_VERSION)) {
+        if supported_database(database_version(&db)?) {
             wal::reclaim(&db, &wal);
         }
         Ok(())
@@ -193,30 +210,38 @@ impl Index {
 
     /// Open a local database. Use separate connections for concurrent readers.
     pub fn open(path: &Path) -> Result<Self, IndexError> {
+        Self::open_writable(path, OpenFlags::SQLITE_OPEN_CREATE, true)
+    }
+
+    pub(crate) fn open_existing(path: &Path) -> Result<Self, IndexError> {
+        Self::open_writable(path, OpenFlags::empty(), false)
+    }
+
+    fn open_writable(
+        path: &Path,
+        extra: OpenFlags,
+        reclaim_upgrade: bool,
+    ) -> Result<Self, IndexError> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | extra;
         let database = database_path(path)?;
         let mut db = Connection::open_with_flags(&database, flags)?;
         db.busy_timeout(wal::WRITER_TIMEOUT)?;
-        storage::register_path_key(&db)?;
         db.pragma_update(None, "foreign_keys", true)?;
         db.pragma_update(None, "trusted_schema", false)?;
         let version = database_version(&db)?;
+        let mut upgraded = false;
         let writable_wal = (database != Path::new(":memory:")).then(|| wal::path(&database));
         db.pragma_update(None, "journal_size_limit", wal::RETAINED_BYTES)?;
-        if matches!(version, (APPLICATION_ID, 1 | SCHEMA_VERSION))
+        if supported_database(version)
             && let Some(path) = &writable_wal
         {
             wal::reclaim(&db, path);
         }
-        if matches!(version, (0, 0) | (APPLICATION_ID, 1)) {
-            if version == (APPLICATION_ID, 1) {
-                // The new index sorts only fixed-width fingerprints and row IDs.
-                // Keep that sort off the system disk when the index lives elsewhere.
-                db.pragma_update(None, "temp_store", "MEMORY")?;
-            }
+        if matches!(version, (0, 0) | (APPLICATION_ID, 1 | 2)) {
+            storage::register_legacy_functions(&db)?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (application_id, version) = database_version(&tx)?;
             if (application_id, version) == (0, 0) {
@@ -229,12 +254,13 @@ impl Index {
                     return Err(IndexError::UnsupportedDatabase);
                 }
                 tx.execute_batch(SCHEMA)?;
-                tx.execute_batch(storage::PATH_LOOKUP_SCHEMA)?;
+                tx.execute_batch(ENTRY_SCHEMA)?;
                 tx.pragma_update(None, "application_id", APPLICATION_ID)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
-            } else if (application_id, version) == (APPLICATION_ID, 1) {
-                storage::upgrade_v1(tx, &database)?;
+            } else if matches!((application_id, version), (APPLICATION_ID, 1 | 2)) {
+                storage::upgrade_legacy(tx, &database)?;
+                upgraded = true;
             } else {
                 tx.commit()?;
             }
@@ -247,15 +273,18 @@ impl Index {
             db.pragma_update(None, "journal_mode", "WAL")?;
         }
         db.execute_batch(live::SCAN_STATE_SCHEMA)?;
-        if version == (APPLICATION_ID, 1)
-            && let Some(path) = &writable_wal
-        {
-            wal::reclaim(&db, path);
+        if upgraded && let Some(path) = &writable_wal {
+            if reclaim_upgrade {
+                storage::reclaim_after_upgrade(&db, &database);
+            } else {
+                wal::reclaim(&db, path);
+            }
         }
         Ok(Self {
             db,
             excluded: Vec::new(),
             writable_wal,
+            legacy_reader: false,
         })
     }
 
@@ -266,15 +295,19 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let db = Connection::open_with_flags(database_path(path)?, flags)?;
         db.busy_timeout(Duration::from_millis(15))?;
-        storage::register_path_key(&db)?;
         db.pragma_update(None, "trusted_schema", false)?;
-        if !matches!(database_version(&db)?, (APPLICATION_ID, 1 | SCHEMA_VERSION)) {
+        let version = database_version(&db)?;
+        if !supported_database(version) {
             return Err(IndexError::UnsupportedDatabase);
+        }
+        if matches!(version, (APPLICATION_ID, 1 | 2)) {
+            storage::register_legacy_functions(&db)?;
         }
         Ok(Self {
             db,
             excluded: Vec::new(),
             writable_wal: None,
+            legacy_reader: version.1 != SCHEMA_VERSION,
         })
     }
 
@@ -328,13 +361,26 @@ impl Index {
 
     /// Check exact membership of a stored native path in the current snapshot.
     pub fn contains_path(&self, path: &Path) -> Result<bool, IndexError> {
-        Ok(self
-            .db
-            .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM entries
+        let path = path_bytes(path);
+        if !self.legacy_reader {
+            return Ok(contains_compact_path(&self.db, &path)?);
+        }
+        let read = self.db.unchecked_transaction()?;
+        let exists = match database_version(&read)?.1 {
+            1 => read
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM entries WHERE path=?1)")?
+                .query_row([path], |row| row.get(0))?,
+            2 => read
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM entries
                  WHERE findwiz_path_key(path)=findwiz_path_key(?1) AND path=?1)",
-            )?
-            .query_row([path_bytes(path)], |row| row.get(0))?)
+                )?
+                .query_row([path], |row| row.get(0))?,
+            SCHEMA_VERSION => contains_compact_path(&read, &path)?,
+            _ => return Err(IndexError::UnsupportedDatabase),
+        };
+        read.commit()?;
+        Ok(exists)
     }
 
     /// Publish an initial index in batches, or replace a complete index atomically.
@@ -515,6 +561,7 @@ impl Index {
                         params![old.id, old.key],
                     )?;
                     tx.execute("DELETE FROM entries WHERE id=?1", [old.id])?;
+                    writer.last_parent = None;
                     tx.execute(
                         "UPDATE roots SET entry_count=entry_count-1 WHERE id=?1",
                         [old.root_id],
@@ -580,56 +627,110 @@ impl Index {
         // All phases read the same snapshot, including when a rebuild commits
         // between two statements on a separate connection.
         let read = self.db.unchecked_transaction()?;
-        let mut prefix = read.prepare_cached(
-            "SELECT path, kind FROM entries WHERE search_key>=?1 AND search_key<?2
-             ORDER BY search_key, id LIMIT ?3",
-        )?;
+        let compact = !self.legacy_reader || database_version(&read)?.1 == SCHEMA_VERSION;
         if let Some(upper) = upper.as_deref() {
+            let mut prefix = read.prepare_cached(if compact {
+                "SELECT e.path, e.kind, p.path FROM entries e
+                 CROSS JOIN path_parents p ON p.id=e.parent_id
+                 WHERE e.search_key>=?1 AND e.search_key<?2 ORDER BY e.search_key, e.id LIMIT ?3"
+            } else {
+                "SELECT path, kind FROM entries WHERE search_key>=?1 AND search_key<?2
+                 ORDER BY search_key, id LIMIT ?3"
+            })?;
             let mut rows = prefix.query(params![needle, upper, db_limit(limit)])?;
             while let Some(row) = rows.next()? {
                 check_cancel(cancel)?;
-                hits.push(read_hit(row, 0)?);
+                hits.push(read_hit(row, compact)?);
             }
         } else {
-            let mut highest = read.prepare_cached(
-                "SELECT path, kind FROM entries WHERE search_key>=?1 ORDER BY search_key, id LIMIT ?2",
-            )?;
+            let mut highest = read.prepare_cached(if compact {
+                "SELECT e.path, e.kind, p.path FROM entries e
+                 CROSS JOIN path_parents p ON p.id=e.parent_id
+                 WHERE e.search_key>=?1 ORDER BY e.search_key, e.id LIMIT ?2"
+            } else {
+                "SELECT path, kind FROM entries WHERE search_key>=?1 ORDER BY search_key, id LIMIT ?2"
+            })?;
             let mut rows = highest.query(params![needle, db_limit(limit)])?;
             while let Some(row) = rows.next()? {
                 check_cancel(cancel)?;
-                hits.push(read_hit(row, 0)?);
+                hits.push(read_hit(row, compact)?);
             }
         }
 
         if hits.len() < limit {
             if needle.chars().take(3).count() == 3 {
-                let literal = format!("\"{}\"", needle.replace('"', "\"\""));
-                let mut substring = read.prepare_cached(
-                    "SELECT e.path, e.kind FROM name_search AS f CROSS JOIN entries AS e ON e.id=f.rowid
-                     WHERE f.search_key MATCH ?1 AND instr(e.search_key, ?2)>1 LIMIT ?3",
-                )?;
+                let literal = if compact {
+                    trigram_filter(&needle)
+                } else {
+                    fts_literal(&needle)
+                };
+                let mut substring = read.prepare_cached(if compact {
+                    "SELECT e.path, e.kind, p.path FROM name_search
+                     CROSS JOIN entries e ON e.id=name_search.rowid
+                     CROSS JOIN path_parents p ON p.id=e.parent_id
+                     WHERE name_search MATCH ?1 AND instr(e.search_key, ?2)>1 LIMIT ?3"
+                } else {
+                    "SELECT e.path, e.kind FROM name_search f CROSS JOIN entries e ON e.id=f.rowid
+                     WHERE f.search_key MATCH ?1 AND instr(e.search_key, ?2)>1 LIMIT ?3"
+                })?;
                 let mut rows =
                     substring.query(params![literal, needle, db_limit(limit - hits.len())])?;
                 while let Some(row) = rows.next()? {
                     check_cancel(cancel)?;
-                    hits.push(read_hit(row, 0)?);
+                    hits.push(read_hit(row, compact)?);
                 }
             } else {
-                search_short(&read, &needle, limit, cancel, &mut hits)?;
+                search_short(&read, &needle, limit, compact, cancel, &mut hits)?;
             }
         }
 
         check_cancel(cancel)?;
-        drop(prefix);
         read.commit()?;
         Ok(hits)
     }
+}
+
+fn contains_compact_path(db: &Connection, path: &[u8]) -> rusqlite::Result<bool> {
+    let (parent, leaf) = indexed_parts(path)?;
+    db.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM path_parents p
+         CROSS JOIN entries e ON e.parent_id=p.id WHERE p.path=?1 AND e.path=?2)",
+    )?
+    .query_row(params![parent, leaf], |row| row.get(0))
+}
+
+fn fts_literal(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+// Non-positional postings cannot answer an entire phrase. Use spaced trigrams
+// to narrow candidates, then verify every match against the original key.
+fn trigram_filter(needle: &str) -> String {
+    let starts: Vec<_> = needle
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([needle.len()])
+        .collect();
+    let last = starts.len() - 4;
+    let mut grams = Vec::with_capacity(3);
+    for i in [0, last / 2, last] {
+        let gram = &needle[starts[i]..starts[i + 3]];
+        if !grams.contains(&gram) {
+            grams.push(gram);
+        }
+    }
+    grams
+        .into_iter()
+        .map(fts_literal)
+        .collect::<Vec<_>>()
+        .join(" AND ")
 }
 
 fn search_short(
     db: &Connection,
     needle: &str,
     limit: usize,
+    compact: bool,
     cancel: &AtomicBool,
     hits: &mut Vec<SearchHit>,
 ) -> Result<(), IndexError> {
@@ -647,14 +748,22 @@ fn search_short(
     )?;
     // Both the window bound and the substring test use the covering name
     // index. Only actual hits need a lookup of the native path in entries.
-    let mut batch = db.prepare_cached(
+    let mut batch = db.prepare_cached(if compact {
         "WITH hits AS MATERIALIZED (
             SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
               AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1
             ORDER BY search_key, id LIMIT ?6
          )
-         SELECT e.path, e.kind FROM hits CROSS JOIN entries e ON e.id=hits.id",
-    )?;
+         SELECT e.path, e.kind, p.path FROM hits CROSS JOIN entries e ON e.id=hits.id
+         CROSS JOIN path_parents p ON p.id=e.parent_id"
+    } else {
+        "WITH hits AS MATERIALIZED (
+            SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
+              AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1
+            ORDER BY search_key, id LIMIT ?6
+         )
+         SELECT e.path, e.kind FROM hits CROSS JOIN entries e ON e.id=hits.id"
+    })?;
     let mut after = (String::new(), 0);
     while hits.len() < limit {
         check_cancel(cancel)?;
@@ -672,7 +781,7 @@ fn search_short(
         ])?;
         while let Some(row) = rows.next()? {
             check_cancel(cancel)?;
-            hits.push(read_hit(row, 0)?);
+            hits.push(read_hit(row, compact)?);
         }
         if *through == last {
             break;
@@ -692,6 +801,10 @@ fn database_version(db: &Connection) -> rusqlite::Result<(i32, i32)> {
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
+}
+
+fn supported_database(version: (i32, i32)) -> bool {
+    matches!(version, (APPLICATION_ID, 1..=SCHEMA_VERSION))
 }
 
 fn database_path(path: &Path) -> Result<PathBuf, IndexError> {
@@ -734,9 +847,13 @@ fn regular_database_file(metadata: &fs::Metadata) -> bool {
     metadata.is_file()
 }
 
-fn read_hit(row: &Row<'_>, column: usize) -> rusqlite::Result<SearchHit> {
-    let path = read_path(row, column)?;
-    let kind = read_kind(row, column + 1)?;
+fn read_hit(row: &Row<'_>, compact: bool) -> rusqlite::Result<SearchHit> {
+    let path = if compact {
+        read_joined(row, 0, 2)?
+    } else {
+        read_path(row, 0)?
+    };
+    let kind = read_kind(row, 1)?;
     Ok(SearchHit { path, kind })
 }
 
@@ -759,11 +876,13 @@ struct ExistingEntry {
 }
 
 fn existing_entry(db: &Connection, path: &Path) -> rusqlite::Result<Option<ExistingEntry>> {
+    let path = path_bytes(path);
+    let (parent, leaf) = indexed_parts(&path)?;
     db.prepare_cached(
-        "SELECT id, root_id, search_key, kind FROM entries
-         WHERE findwiz_path_key(path)=findwiz_path_key(?1) AND path=?1",
+        "SELECT e.id, e.root_id, e.search_key, e.kind FROM path_parents p
+         CROSS JOIN entries e ON e.parent_id=p.id WHERE p.path=?1 AND e.path=?2",
     )?
-    .query_row([path_bytes(path)], |row| {
+    .query_row(params![parent, leaf], |row| {
         Ok(ExistingEntry {
             id: row.get(0)?,
             root_id: row.get(1)?,
@@ -786,10 +905,13 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
 #[cfg(windows)]
 fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<bool> {
     let folded = search_key(&path.to_string_lossy());
-    let mut statement = db.prepare_cached("SELECT path FROM entries WHERE search_key=?1")?;
+    let mut statement = db.prepare_cached(
+        "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
+         WHERE e.search_key=?1",
+    )?;
     let mut rows = statement.query([key])?;
     while let Some(row) = rows.next()? {
-        let candidate = read_path(row, 0)?;
+        let candidate = read_joined(row, 0, 1)?;
         if search_key(&candidate.to_string_lossy()) == folded {
             return Ok(true);
         }
@@ -1091,15 +1213,22 @@ fn rebuild_snapshot(
 struct EntryWriter<'db> {
     entries: Statement<'db>,
     postings: Statement<'db>,
+    find_parent: Statement<'db>,
+    insert_parent: Statement<'db>,
+    last_parent: Option<(Vec<u8>, i64)>,
 }
 
 impl<'db> EntryWriter<'db> {
     fn new(db: &'db Connection) -> rusqlite::Result<Self> {
         Ok(Self {
             entries: db.prepare(
-                "INSERT INTO entries(root_id, path, search_key, kind) VALUES(?1, ?2, ?3, ?4)",
+                "INSERT INTO entries(root_id, parent_id, path, search_key, kind)
+                 VALUES(?1, ?2, ?3, ?4, ?5)",
             )?,
             postings: db.prepare("INSERT INTO name_search(rowid, search_key) VALUES(?1, ?2)")?,
+            find_parent: db.prepare("SELECT id FROM path_parents WHERE path=?1")?,
+            insert_parent: db.prepare("INSERT INTO path_parents(path) VALUES(?1)")?,
+            last_parent: None,
         })
     }
 
@@ -1110,9 +1239,26 @@ impl<'db> EntryWriter<'db> {
         key: &str,
         kind: EntryKind,
     ) -> rusqlite::Result<()> {
+        let path = path_bytes(path);
+        let (parent, leaf) = indexed_parts(&path)?;
+        let parent_id = match &self.last_parent {
+            Some((cached, id)) if cached == parent => *id,
+            _ => {
+                let id = match self
+                    .find_parent
+                    .query_row([parent], |row| row.get(0))
+                    .optional()?
+                {
+                    Some(id) => id,
+                    None => self.insert_parent.insert([parent])?,
+                };
+                self.last_parent = Some((parent.to_vec(), id));
+                id
+            }
+        };
         let id = self
             .entries
-            .insert(params![root, path_bytes(path), key, kind as i64])?;
+            .insert(params![root, parent_id, leaf, key, kind as i64])?;
         self.postings.execute(params![id, key])?;
         Ok(())
     }
@@ -1345,36 +1491,7 @@ fn path_bytes(path: &Path) -> Vec<u8> {
         .collect()
 }
 
-#[cfg(unix)]
-fn read_path(row: &Row<'_>, column: usize) -> rusqlite::Result<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
-    Ok(OsString::from_vec(row.get(column)?).into())
-}
-
+#[cfg(test)]
+mod benchmark;
 #[cfg(test)]
 mod tests;
-
-#[cfg(windows)]
-fn read_path(row: &Row<'_>, column: usize) -> rusqlite::Result<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    let data = row.get_ref(column)?.as_blob().map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(
-            column,
-            rusqlite::types::Type::Blob,
-            Box::new(error),
-        )
-    })?;
-    let (pairs, remainder) = data.as_chunks::<2>();
-    if !remainder.is_empty() {
-        return Err(rusqlite::Error::FromSqlConversionFailure(
-            column,
-            rusqlite::types::Type::Blob,
-            Box::new(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid stored path",
-            )),
-        ));
-    }
-    let wide: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
-    Ok(OsString::from_wide(&wide).into())
-}

@@ -6,13 +6,13 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use findwiz::index::{EntryKind, Index, RebuildReport};
-use findwiz::service::{self, ServiceError};
+use searchwiz::index::{EntryKind, Index, RebuildReport};
+use searchwiz::service::{self, ServiceError};
 
-const HELP: &str = "FindWiz searches a local filename index.
+const HELP: &str = "SearchWiz searches a local filename index.
 
-Usage: findwiz-cli [--json] [--state-dir DIR] COMMAND
-       fwz [--json] [--state-dir DIR] COMMAND
+Usage: searchwiz-cli [--json] [--state-dir DIR] COMMAND
+       srw [--json] [--state-dir DIR] COMMAND
 
   index DIR [DIR ...]        Choose roots and build the index
   rebuild                    Refresh the index for the saved roots
@@ -22,12 +22,13 @@ Usage: findwiz-cli [--json] [--state-dir DIR] COMMAND
   storage show               Show where the index is stored
   storage move DIR           Move the index to an existing folder
   storage move --default     Move the index to its default location
+  storage compact            Reclaim free space in the current index
   background                 Watch saved roots and refresh the index
   startup status             Check sign-in startup registration
   startup enable|disable     Register or unregister at sign-in
   windows-search status DIR  Check Windows Search scope for a folder
   windows-search include DIR Add a folder to the Windows Search scope
-  --version                  Show the FindWiz version
+  --version                  Show the SearchWiz version
 
 Pass -- before arguments that start with a hyphen.";
 
@@ -63,7 +64,7 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("FindWiz could not write the result: {error}");
+                    eprintln!("SearchWiz could not write the result: {error}");
                     ExitCode::FAILURE
                 }
             }
@@ -73,7 +74,7 @@ fn main() -> ExitCode {
             if json {
                 eprintln!("{}", json!({"error": error.to_string()}));
             } else {
-                eprintln!("FindWiz: {}", safe_text(&error.to_string()));
+                eprintln!("SearchWiz: {}", safe_text(&error.to_string()));
             }
             ExitCode::FAILURE
         }
@@ -140,7 +141,7 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
         let version = env!("CARGO_PKG_VERSION");
         return Ok(Some(Output {
             data: json!({"version": version}),
-            text: format!("findwiz-cli {version}"),
+            text: format!("searchwiz-cli {version}"),
         }));
     }
     if options.help || options.args.is_empty() {
@@ -151,7 +152,7 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
     }
     let command = options.args[0]
         .to_str()
-        .ok_or("Expected a FindWiz command. See --help.")?;
+        .ok_or("Expected a SearchWiz command. See --help.")?;
     let args = &options.args[1..];
     if options.limit.is_some() && command != "search" {
         return Err("--limit is only for search".into());
@@ -245,12 +246,16 @@ fn status(dir: &Path) -> Result<Output, ServiceError> {
 }
 
 fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Output, ServiceError> {
+    let compact = matches!(args, [action] if action == "compact");
     let destination = match args {
-        [action] if action == "show" => None,
+        [action] if action == "show" || compact => None,
         [action, folder] if action == "move" => Some(Some(std::path::absolute(folder)?)),
         [action] if action == "move" && default_storage => Some(None),
-        _ => return Err("Expected storage show, move DIR, or move --default.".into()),
+        _ => return Err("Expected storage show, move DIR, move --default, or compact.".into()),
     };
+    if compact {
+        service::compact_configured_index(dir)?;
+    }
     let mut settings = service::load_settings(dir)?;
     if let Some(destination) = destination {
         let mut next = settings.clone();
@@ -274,6 +279,10 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
             safe_text(&database.to_string_lossy()),
         ),
     };
+    if compact {
+        output.data["compacted"] = json!(true);
+        output.text.push_str("\nIndex compacted.");
+    }
     if let Some(retained) = service::retained_copy(dir)? {
         output.data["retained_copy"] = path_json(&retained);
         output
@@ -357,21 +366,19 @@ fn startup(options: &Options, args: &[OsString]) -> Result<Output, ServiceError>
     match args {
         [arg] if arg == "status" => (),
         [arg]
-            if arg == "enable"
-                && options.state.is_none()
-                && std::env::var_os("FINDWIZ_STATE_DIR").is_none() =>
+            if arg == "enable" && options.state.is_none() && !service::has_state_dir_override() =>
         {
             let cli = std::env::current_exe()?;
             #[cfg(unix)]
             let cli = cli.canonicalize()?;
-            let filename = format!("findwiz{}", std::env::consts::EXE_SUFFIX);
+            let filename = format!("searchwiz{}", std::env::consts::EXE_SUFFIX);
             let gui = cli.with_file_name(filename);
             service::set_login_startup(true, &gui)?;
         }
         [arg]
             if arg == "disable"
                 && options.state.is_none()
-                && std::env::var_os("FINDWIZ_STATE_DIR").is_none() =>
+                && !service::has_state_dir_override() =>
         {
             service::set_login_startup(false, Path::new(""))?;
         }
@@ -400,12 +407,12 @@ fn windows_search(args: &[OsString]) -> Result<Output, ServiceError> {
     let path = std::path::absolute(root)?;
     match action.to_str() {
         Some("status") => (),
-        Some("include") => findwiz::windows_search::include_folder(&path)?,
+        Some("include") => searchwiz::windows_search::include_folder(&path)?,
         _ => {
             return Err("Expected windows-search status DIR or windows-search include DIR.".into());
         }
     }
-    let included = findwiz::windows_search::folder_included(&path)?;
+    let included = searchwiz::windows_search::folder_included(&path)?;
     Ok(Output {
         data: json!({"folder": path_json(&path), "included": included}),
         text: format!(
@@ -478,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_move_migrates_v1_and_preserves_the_location_when_indexing() {
+    fn storage_move_and_compact_preserve_the_location_when_indexing() {
         let temp = tempfile::tempdir().unwrap();
         let state = temp.path().join("state");
         let files = temp.path().join("files");
@@ -496,17 +503,6 @@ mod tests {
         };
         invoke(vec!["index".into(), files.clone().into_os_string()]).unwrap();
         let original = service::configured_db_path(&state).unwrap();
-        // Restore the V1 lookup schema so an accidental writable open would upgrade it.
-        rusqlite::Connection::open(&original)
-            .unwrap()
-            .execute_batch(
-                "DROP TRIGGER unique_path_at_insert;
-                 DROP TRIGGER unique_path_at_update;
-                 DROP INDEX entries_by_path_key;
-                 CREATE UNIQUE INDEX entries_by_path ON entries(path);
-                 PRAGMA user_version=1;",
-            )
-            .unwrap();
         let invalid = invoke(vec![
             "storage".into(),
             "move".into(),
@@ -514,14 +510,6 @@ mod tests {
         ]);
         assert!(invalid.is_err());
         assert_eq!(service::configured_db_path(&state).unwrap(), original);
-        let schema_version = |path: &Path| {
-            rusqlite::Connection::open(path)
-                .unwrap()
-                .pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
-                .unwrap()
-        };
-        assert_eq!(schema_version(&original), 1);
-
         let moved = invoke(vec![
             "storage".into(),
             "move".into(),
@@ -537,8 +525,10 @@ mod tests {
         );
         assert_eq!(moved["using_default"], false);
         assert_eq!(database, reported.canonicalize().unwrap());
-        assert_eq!(schema_version(&database), 2);
         assert!(!original.exists(), "move result {moved}");
+        let compacted = invoke(vec!["storage".into(), "compact".into()]).unwrap();
+        assert_eq!(compacted["compacted"], true);
+        assert_eq!(compacted["database"], moved["database"]);
         let status = invoke(vec!["status".into()]).unwrap();
         assert_eq!(status["database"], moved["database"]);
         assert_eq!(status["roots"], 1);

@@ -11,7 +11,7 @@ func checkDesktop(at application: URL, version: String) throws {
           let executable = bundle.executableURL,
           bundle.bundleIdentifier == "io.github.linkek.findwiz",
           bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version else {
-        throw SmokeError(message: "Expected the executable FindWiz \(version) bundle.")
+        throw SmokeError(message: "Expected the executable SearchWiz \(version) bundle.")
     }
 
     let child = Process()
@@ -26,7 +26,7 @@ func checkDesktop(at application: URL, version: String) throws {
     let deadline = ProcessInfo.processInfo.systemUptime + 45
     while ProcessInfo.processInfo.systemUptime < deadline {
         guard child.isRunning else {
-            throw SmokeError(message: "FindWiz exited before displaying a window (status \(child.terminationStatus)).")
+            throw SmokeError(message: "SearchWiz exited before displaying a window (status \(child.terminationStatus)).")
         }
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         for window in windows as? [[String: Any]] ?? [] {
@@ -35,12 +35,12 @@ func checkDesktop(at application: URL, version: String) throws {
                   let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
                   let width = bounds["Width"], let height = bounds["Height"],
                   width.doubleValue > 0, height.doubleValue > 0 else { continue }
-            print("FindWiz \(version) displayed a \(width) × \(height) window.")
+            print("SearchWiz \(version) displayed a \(width) × \(height) window.")
             return
         }
         Thread.sleep(forTimeInterval: 0.25)
     }
-    throw SmokeError(message: "Timed out waiting for an on-screen FindWiz window.")
+    throw SmokeError(message: "Timed out waiting for an on-screen SearchWiz window.")
 }
 
 do {

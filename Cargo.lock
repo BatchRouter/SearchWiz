@@ -1066,35 +1066,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
-name = "findwiz"
-version = "0.2.2"
-dependencies = [
- "async-io",
- "async-lock",
- "blocking",
- "cap-fs-ext",
- "cap-std",
- "caseless",
- "eframe",
- "fs2",
- "futures-lite",
- "libc",
- "notify",
- "rfd",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-normalization",
- "windows",
- "windows-sys 0.61.2",
- "winreg",
- "winresource",
- "wiz-ui",
- "zbus",
-]
-
-[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2755,6 +2726,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "searchwiz"
+version = "0.3.0"
+dependencies = [
+ "async-io",
+ "async-lock",
+ "blocking",
+ "cap-fs-ext",
+ "cap-std",
+ "caseless",
+ "eframe",
+ "fs2",
+ "futures-lite",
+ "libc",
+ "notify",
+ "rfd",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-normalization",
+ "windows",
+ "windows-sys 0.61.2",
+ "winreg",
+ "winresource",
+ "wiz-mounts",
+ "wiz-ui",
+ "zbus",
+]
+
+[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3996,9 +3997,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wiz-mounts"
+version = "0.1.0"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=e28436fcc2e226fb1561e2c6e492fb004a4aa8f3#e28436fcc2e226fb1561e2c6e492fb004a4aa8f3"
+
+[[package]]
 name = "wiz-ui"
 version = "0.1.0"
-source = "git+https://github.com/Linkek/SpaceWiz.git?rev=918ffb7f737a3e788b18ce93d40c816317c01794#918ffb7f737a3e788b18ce93d40c816317c01794"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=e28436fcc2e226fb1561e2c6e492fb004a4aa8f3#e28436fcc2e226fb1561e2c6e492fb004a4aa8f3"
 dependencies = [
  "egui",
 ]

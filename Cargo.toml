@@ -1,12 +1,15 @@
 [package]
-name = "findwiz"
-version = "0.2.2"
+name = "searchwiz"
+version = "0.3.0"
 edition = "2024"
-default-run = "findwiz"
+default-run = "searchwiz"
 description = "Fast local file name search"
-license-file = "LICENSE"
-repository = "https://github.com/Linkek/FindWiz"
-homepage = "https://linkek.github.io/FindWiz/"
+license = "Apache-2.0"
+repository = "https://github.com/BatchRouter/SearchWiz"
+homepage = "https://batchrouter.github.io/SearchWiz/"
+
+# This repository can also be checked out inside the CoreWiz workspace.
+[workspace]
 
 [features]
 gnome-search = ["dep:zbus", "dep:blocking", "dep:async-io", "dep:async-lock", "dep:futures-lite"]
@@ -14,22 +17,22 @@ default = ["desktop"]
 desktop = ["dep:wiz-ui", "dep:eframe", "dep:rfd", "dep:winresource"]
 
 [[bin]]
-name = "findwiz"
-path = "src/bin/findwiz.rs"
+name = "searchwiz"
+path = "src/bin/searchwiz.rs"
 required-features = ["desktop"]
 
 # The command line ships under its full name and the Wiz family's
 # three-letter shortcut. Both executables are built from the same source.
 [[bin]]
-name = "findwiz-cli"
-path = "src/bin/findwiz-cli.rs"
+name = "searchwiz-cli"
+path = "src/bin/searchwiz-cli.rs"
 
 [[bin]]
-name = "fwz"
-path = "src/bin/fwz.rs"
+name = "srw"
+path = "src/bin/srw.rs"
 
 [dependencies]
-wiz-ui = { git = "https://github.com/Linkek/SpaceWiz.git", rev = "918ffb7f737a3e788b18ce93d40c816317c01794", optional = true }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e28436fcc2e226fb1561e2c6e492fb004a4aa8f3", optional = true }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "functions", "hooks"] }
 cap-std = "4.0"
 cap-fs-ext = "4.0"
@@ -43,14 +46,17 @@ tempfile = "3"
 fs2 = "0.4"
 notify = "8"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e28436fcc2e226fb1561e2c6e492fb004a4aa8f3" }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Search"] }
 winreg = "0.55"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [[bin]]
-name = "findwiz-provider"
-path = "src/bin/findwiz-provider.rs"
+name = "searchwiz-provider"
+path = "src/bin/searchwiz-provider.rs"
 required-features = ["gnome-search"]
 
 [target.'cfg(target_os = "macos")'.dependencies]

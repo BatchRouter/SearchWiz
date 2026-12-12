@@ -28,6 +28,7 @@ use crate::native_paths;
 
 pub use startup::{login_state, set_login_startup};
 pub use status::{BackgroundStatus, background_status};
+pub use storage::compact_configured_index;
 
 pub type ServiceError = Box<dyn Error + Send + Sync>;
 
@@ -71,19 +72,31 @@ struct StoredSettings {
     index_store_id: Option<String>,
 }
 
+fn state_dir_override() -> Option<(&'static str, std::ffi::OsString)> {
+    ["SEARCHWIZ_STATE_DIR", "FINDWIZ_STATE_DIR"]
+        .into_iter()
+        .find_map(|name| env::var_os(name).map(|path| (name, path)))
+}
+
+pub fn has_state_dir_override() -> bool {
+    state_dir_override().is_some()
+}
+
 pub fn state_dir() -> io::Result<PathBuf> {
-    if let Some(dir) = env::var_os("FINDWIZ_STATE_DIR") {
+    if let Some((name, dir)) = state_dir_override() {
         let dir = PathBuf::from(dir);
         if !dir.is_absolute() {
-            return Err(io::Error::other(
-                "FINDWIZ_STATE_DIR must be an absolute path.",
-            ));
+            return Err(io::Error::other(format!(
+                "{name} must be an absolute path."
+            )));
         }
         return Ok(dir);
     }
     default_state_dir()
 }
 
+// Keep the original FindWiz location so upgrades reopen the same settings,
+// locks and index, including existing external storage.
 #[cfg(windows)]
 fn default_state_dir() -> io::Result<PathBuf> {
     absolute_env("LOCALAPPDATA")
@@ -270,7 +283,7 @@ fn save_checked(dir: &Path, expected: Option<&Settings>, settings: &Settings) ->
     let _settings_lock = lock(dir, "settings.lock")?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::WouldBlock,
-            "Another process is changing FindWiz settings",
+            "Another process is changing SearchWiz settings",
         )
     })?;
     let current = load_stored_settings(dir)?;
@@ -290,7 +303,7 @@ fn save_checked(dir: &Path, expected: Option<&Settings>, settings: &Settings) ->
 fn settings_changed() -> io::Error {
     io::Error::new(
         io::ErrorKind::WouldBlock,
-        "FindWiz settings changed. Reopen Settings and try again.",
+        "SearchWiz settings changed. Reopen Settings and try again.",
     )
 }
 
@@ -310,7 +323,7 @@ fn write_settings_file(
 pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
     if !dir.is_absolute() {
         return Err(io::Error::other(
-            "The FindWiz state directory must be absolute.",
+            "The SearchWiz state directory must be absolute.",
         ));
     }
     let mut builder = fs::DirBuilder::new();
@@ -394,7 +407,7 @@ fn lock_writer(dir: &Path) -> io::Result<File> {
     lock(dir, "index-writer.lock")?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::WouldBlock,
-            "Another FindWiz refresh is in progress.",
+            "Another SearchWiz refresh is in progress.",
         )
     })
 }
@@ -547,7 +560,7 @@ fn start_watcher(
     ) {
         Ok(watcher) => watcher,
         Err(error) => {
-            eprintln!("FindWiz is using periodic refresh because watching failed: {error}");
+            eprintln!("SearchWiz is using periodic refresh because watching failed: {error}");
             return (None, roots.to_vec());
         }
     };
@@ -575,7 +588,7 @@ fn watch_roots(watcher: &mut notify::RecommendedWatcher, roots: &[PathBuf]) -> V
                 .watch(&physical, RecursiveMode::Recursive)
                 .err()
                 .map(|error| {
-                    eprintln!("FindWiz could not watch {}: {error}", root.display());
+                    eprintln!("SearchWiz could not watch {}: {error}", root.display());
                     root.clone()
                 })
         })
@@ -757,7 +770,7 @@ fn run_background_inner(
                 Err(error) => {
                     let error = error.to_string();
                     if settings_error.as_ref() != Some(&error) {
-                        eprintln!("Could not read FindWiz settings: {error}");
+                        eprintln!("Could not read SearchWiz settings: {error}");
                         emit(BackgroundEvent::Failed(error.clone()));
                         settings_error = Some(error);
                     }
@@ -827,7 +840,7 @@ fn run_background_inner(
                         let retry = if writer_busy || lost_root {
                             WRITER_RETRY_DELAY
                         } else {
-                            eprintln!("FindWiz background refresh will retry: {error}");
+                            eprintln!("SearchWiz background refresh will retry: {error}");
                             emit(BackgroundEvent::Failed(error.to_string()));
                             RETRY_DELAY
                         };
@@ -874,7 +887,7 @@ fn run_background_inner(
                     Ok(()) => emit(BackgroundEvent::Updated(None)),
                     Err(_) if cancel.load(Ordering::Relaxed) => break,
                     Err(error) => {
-                        eprintln!("FindWiz will retry unwatched roots: {error}");
+                        eprintln!("SearchWiz will retry unwatched roots: {error}");
                         next_periodic = next_periodic.min(Instant::now() + RETRY_DELAY);
                     }
                 }
@@ -1122,11 +1135,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn watcher_keys_match_verbatim_and_normal_windows_state_paths() {
-        let a = watch_key(Path::new(r"\\?\C:\Users\Me\FindWiz"));
-        let b = watch_key(Path::new(r"C:\users\me\FindWiz\index.sqlite3-wal"));
+        let a = watch_key(Path::new(r"\\?\C:\Users\Me\SearchWiz"));
+        let b = watch_key(Path::new(r"C:\users\me\SearchWiz\index.sqlite3-wal"));
         assert!(b.starts_with(a));
-        let a = watch_key(Path::new(r"\\?\UNC\server\share\FindWiz"));
-        let b = watch_key(Path::new(r"\\server\Share\findwiz\settings.json"));
+        let a = watch_key(Path::new(r"\\?\UNC\server\share\SearchWiz"));
+        let b = watch_key(Path::new(r"\\server\Share\searchwiz\settings.json"));
         assert!(b.starts_with(a));
     }
 }

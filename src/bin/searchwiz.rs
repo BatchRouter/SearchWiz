@@ -1,18 +1,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-#[path = "findwiz/drives.rs"]
+#[path = "searchwiz/drives.rs"]
 mod drives;
 #[cfg(windows)]
-#[path = "findwiz/quick_search.rs"]
+#[path = "searchwiz/quick_search.rs"]
 mod quick_search;
-#[path = "findwiz/shell.rs"]
+#[path = "searchwiz/shell.rs"]
 mod shell;
 #[cfg(windows)]
-#[path = "findwiz/tray.rs"]
+#[path = "searchwiz/tray.rs"]
 mod tray;
-#[path = "findwiz/view.rs"]
+#[path = "searchwiz/view.rs"]
 mod view;
-#[path = "findwiz/worker.rs"]
+#[path = "searchwiz/worker.rs"]
 mod worker;
 
 use std::ffi::OsString;
@@ -23,8 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use drives::DriveRoot;
 use eframe::egui;
-use findwiz::index::{IndexProgress, RebuildReport};
-use findwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
+use searchwiz::index::{IndexProgress, RebuildReport};
+use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
 use worker::{Event, FolderPicker, Overview, SearchResult, Workers};
 
 const INDEX_POLL_INTERVAL: Duration = Duration::from_millis(750);
@@ -50,10 +50,10 @@ fn launch_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Lau
                     .map_err(|_| "The query must be valid Unicode.")?,
             )
         }
-        Some(_) => return Err("Usage: findwiz [--search QUERY | --background]"),
+        Some(_) => return Err("Usage: searchwiz [--search QUERY | --background]"),
     };
     if args.next().is_some() {
-        return Err("Usage: findwiz [--search QUERY | --background]");
+        return Err("Usage: searchwiz [--search QUERY | --background]");
     }
     Ok(launch)
 }
@@ -85,7 +85,7 @@ fn main() -> std::process::ExitCode {
         return match run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("FindWiz could not run the background index. {error}");
+                eprintln!("SearchWiz could not run the background index. {error}");
                 std::process::ExitCode::FAILURE
             }
         };
@@ -100,23 +100,23 @@ fn main() -> std::process::ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("io.github.linkek.findwiz")
-            .with_title("FindWiz")
+            .with_title("SearchWiz")
             .with_visible(!background)
             .with_active(!background)
             .with_inner_size([900.0, 620.0])
             .with_min_inner_size([480.0, 440.0])
             .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../../assets/findwiz.png"))
-                    .expect("valid bundled FindWiz icon"),
+                eframe::icon_data::from_png_bytes(include_bytes!("../../assets/searchwiz.png"))
+                    .expect("valid bundled SearchWiz icon"),
             ),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     match eframe::run_native(
-        "FindWiz",
+        "SearchWiz",
         options,
         Box::new(move |creation| {
-            Ok(Box::new(FindWiz::new(
+            Ok(Box::new(SearchWiz::new(
                 &creation.egui_ctx,
                 initial_query,
                 #[cfg(windows)]
@@ -128,7 +128,7 @@ fn main() -> std::process::ExitCode {
     ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("FindWiz could not start. {error}");
+            eprintln!("SearchWiz could not start. {error}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -179,7 +179,7 @@ struct Preferences {
     windows_pending: Option<PathBuf>,
 }
 
-struct FindWiz {
+struct SearchWiz {
     workers: Workers,
     directory: Option<PathBuf>,
     settings: Settings,
@@ -230,7 +230,7 @@ struct FindWiz {
     quick_search: quick_search::QuickSearch,
 }
 
-impl FindWiz {
+impl SearchWiz {
     fn new(
         context: &egui::Context,
         query: String,
@@ -397,7 +397,7 @@ impl FindWiz {
                                 self.schedule_search(Duration::ZERO);
                             }
                             self.error =
-                                Some(format!("Could not save your FindWiz settings. {error}"))
+                                Some(format!("Could not save your SearchWiz settings. {error}"))
                         }
                     }
                 }
@@ -823,7 +823,7 @@ fn replace_results(
     *results = Some(Arc::new(next));
 }
 
-impl Drop for FindWiz {
+impl Drop for SearchWiz {
     fn drop(&mut self) {
         for flag in [&self.watcher, &self.search].into_iter().flatten() {
             flag.store(true, Ordering::Relaxed);
@@ -831,7 +831,7 @@ impl Drop for FindWiz {
     }
 }
 
-impl eframe::App for FindWiz {
+impl eframe::App for SearchWiz {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(context);
         #[cfg(windows)]
@@ -906,7 +906,7 @@ mod tests {
 
     #[test]
     fn visible_index_updates_preserve_the_selected_result_by_path() {
-        use findwiz::index::{EntryKind, SearchHit};
+        use searchwiz::index::{EntryKind, SearchHit};
 
         fn result(names: &[&str]) -> SearchResult {
             SearchResult {

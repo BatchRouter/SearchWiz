@@ -2,7 +2,7 @@ name: Native packages
 
 on:
   push:
-    branches: ['**']
+    branches: [dev, main]
     tags: ['v*']
     paths:
       - '.github/workflows/native-release.yml'
@@ -15,16 +15,22 @@ on:
       - 'Cargo.lock'
       - 'Cargo.toml'
       - 'LICENSE'
+      - 'NOTICE'
+      - 'scripts/**'
+      - 'docs/releases/**'
+      - 'README.md'
+      - 'site/**'
       - 'install.ps1'
       - 'install.sh'
   pull_request:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: findwiz-native-${{ github.ref }}
+  group: searchwiz-native-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
@@ -55,22 +61,20 @@ jobs:
             target: aarch64-apple-darwin
             dmg: apple-silicon
     env:
-      FINDWIZ_TARGET: ${{ matrix.target }}
-      FINDWIZ_FEATURES: ${{ matrix.features }}
-      FINDWIZ_DMG: ${{ matrix.dmg }}
+      SEARCHWIZ_TARGET: ${{ matrix.target }}
+      SEARCHWIZ_FEATURES: ${{ matrix.features }}
+      SEARCHWIZ_DMG: ${{ matrix.dmg }}
       MACOSX_DEPLOYMENT_TARGET: '12.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Rust target
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$SEARCHWIZ_TARGET" --toolchain stable
       - name: Install Linux build and smoke-test dependencies
         if: runner.os == 'Linux'
         run: |
@@ -79,27 +83,28 @@ jobs:
       - name: Check release version
         shell: bash
         run: |
-          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "findwiz") | .version' | tr -d '\r')"
+          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "searchwiz") | .version' | tr -d '\r')"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "Release tag $GITHUB_REF_NAME does not match Cargo version $version." >&2
             exit 1
           fi
-          printf 'FINDWIZ_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'SEARCHWIZ_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
       - name: Test and build Rust targets
         shell: bash
         run: |
           features=()
-          if [[ -n "$FINDWIZ_FEATURES" ]]; then features=(--features "$FINDWIZ_FEATURES"); fi
-          cargo test --locked --all-targets --target "$FINDWIZ_TARGET" "${features[@]}"
-          cargo build --locked --release --bins --target "$FINDWIZ_TARGET" "${features[@]}"
+          if [[ -n "$SEARCHWIZ_FEATURES" ]]; then features=(--features "$SEARCHWIZ_FEATURES"); fi
+          cargo check --locked --no-default-features --bins --target "$SEARCHWIZ_TARGET"
+          cargo test --locked --all-targets --target "$SEARCHWIZ_TARGET" "${features[@]}"
+          cargo build --locked --release --bins --target "$SEARCHWIZ_TARGET" "${features[@]}"
       - name: Generate third-party notices
         shell: bash
         run: |
           python_command=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python_command=python; fi
           mkdir -p target/release-notices
-          "$python_command" packaging/generate-third-party-notices.py --target "$FINDWIZ_TARGET" --features "$FINDWIZ_FEATURES" --output target/release-notices/THIRD-PARTY-NOTICES.txt
+          "$python_command" packaging/generate-third-party-notices.py --target "$SEARCHWIZ_TARGET" --features "$SEARCHWIZ_FEATURES" --output target/release-notices/THIRD-PARTY-NOTICES.txt
           sysroot="$(rustc --print sysroot | tr -d '\r')"
           if [[ "$RUNNER_OS" == Windows ]]; then sysroot="$(cygpath -u "$sysroot")"; fi
           cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" target/release-notices/
@@ -108,22 +113,40 @@ jobs:
         shell: pwsh
         run: |
           $compiler = & packaging/windows/install-compiler.ps1 (Join-Path $env:RUNNER_TEMP 'inno-setup')
-          & packaging/windows/package.ps1 -Version $env:FINDWIZ_VERSION -BinaryDir "target/$env:FINDWIZ_TARGET/release" -NoticesDir 'target/release-notices' -OutputDir 'target/dist' -Compiler $compiler
-          & packaging/windows/test.ps1 -Version $env:FINDWIZ_VERSION -OutputDir 'target/dist'
+          & packaging/windows/package.ps1 -Version $env:SEARCHWIZ_VERSION -BinaryDir "target/$env:SEARCHWIZ_TARGET/release" -NoticesDir 'target/release-notices' -OutputDir 'target/dist' -Compiler $compiler
+          $oldSetup = Join-Path $env:RUNNER_TEMP 'findwiz-0.2.2-setup.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-windows-x64-setup.exe' -OutFile $oldSetup
+          if ((Get-FileHash -LiteralPath $oldSetup).Hash -ne '85bd30725fa3f306243154a4db6b6c716bc123d0af77cb77b6a8cc4a3bb5c018') {
+            throw 'The FindWiz upgrade fixture did not match its release digest.'
+          }
+          & packaging/windows/test.ps1 -Version $env:SEARCHWIZ_VERSION -OutputDir 'target/dist'
+          & packaging/windows/test.ps1 -Version $env:SEARCHWIZ_VERSION -OutputDir 'target/dist' -PreviousSetup $oldSetup
       - name: Build and verify Linux DEB and tar archive
         if: runner.os == 'Linux'
         run: |
-          bash packaging/linux/package.sh "$FINDWIZ_VERSION" "target/$FINDWIZ_TARGET/release" target/release-notices target/dist
-          bash packaging/linux/rpm.sh "$FINDWIZ_VERSION" target/dist
-          bash packaging/linux/test.sh "$FINDWIZ_VERSION" target/dist
+          bash packaging/linux/package.sh "$SEARCHWIZ_VERSION" "target/$SEARCHWIZ_TARGET/release" target/release-notices target/dist
+          bash packaging/linux/rpm.sh "$SEARCHWIZ_VERSION" target/dist
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS \
+            https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-linux-x64.deb \
+            -o "$RUNNER_TEMP/findwiz-linux-x64.deb"
+          printf '%s  %s\n' 2107cd4ffc2c48af6659ed742661dc47a284ae9af6214df4bd66af48ba18a2ae "$RUNNER_TEMP/findwiz-linux-x64.deb" | sha256sum --check
+          bash packaging/linux/test.sh "$SEARCHWIZ_VERSION" target/dist "$RUNNER_TEMP/findwiz-linux-x64.deb"
       - name: Build and verify macOS disk image
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos/package.sh "$FINDWIZ_VERSION" "$FINDWIZ_DMG" "target/$FINDWIZ_TARGET/release" target/release-notices target/dist
-          bash packaging/macos/test.sh "$FINDWIZ_VERSION" "$FINDWIZ_DMG" target/dist
+          bash packaging/macos/package.sh "$SEARCHWIZ_VERSION" "$SEARCHWIZ_DMG" "target/$SEARCHWIZ_TARGET/release" target/release-notices target/dist
+          case "$SEARCHWIZ_DMG" in
+            intel) hash=a98dca9daa4a0fe7de2761f4ff8ce31c9ae04f129088bba6016c0bf7fcf141eb ;;
+            apple-silicon) hash=7872a6d0fbc3af6cd3070c7ee6ea9ad906dbd7a56adda7eb907cd1886dc78b54 ;;
+          esac
+          archive="$RUNNER_TEMP/findwiz-macos-$SEARCHWIZ_DMG.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS \
+            "https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-macos-$SEARCHWIZ_DMG.tar.gz" -o "$archive"
+          printf '%s  %s\n' "$hash" "$archive" | shasum -a 256 -c
+          bash packaging/macos/test.sh "$SEARCHWIZ_VERSION" "$SEARCHWIZ_DMG" target/dist "$archive"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: findwiz-native-${{ matrix.platform }}
+          name: searchwiz-native-${{ matrix.platform }}
           path: target/dist/*
           if-no-files-found: error
           retention-days: 14
@@ -138,14 +161,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: findwiz-native-macos-*
+          pattern: searchwiz-native-macos-*
           path: dist
           merge-multiple: true
       - run: bash packaging/macos/universal.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: findwiz-universal
-          path: dist/findwiz-macos-universal.dmg
+          name: searchwiz-universal
+          path: dist/searchwiz-macos-universal.dmg
           if-no-files-found: error
           retention-days: 14
 
@@ -161,9 +184,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Require a release commit on main
+        run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: findwiz-*
+          pattern: searchwiz-*
           path: dist
           merge-multiple: true
       - name: Verify the asset set and create checksums
@@ -171,16 +197,16 @@ jobs:
           cp install.ps1 install.sh dist/
           cd dist
           assets=(
-            findwiz-linux-x64.rpm
-            findwiz-macos-universal.dmg
-            findwiz-macos-intel.tar.gz
-            findwiz-macos-apple-silicon.tar.gz
-            findwiz-linux-x64.deb
-            findwiz-linux-x64.tar.gz
-            findwiz-macos-apple-silicon.dmg
-            findwiz-macos-intel.dmg
-            findwiz-windows-x64-portable.zip
-            findwiz-windows-x64-setup.exe
+            searchwiz-linux-x64.rpm
+            searchwiz-macos-universal.dmg
+            searchwiz-macos-intel.tar.gz
+            searchwiz-macos-apple-silicon.tar.gz
+            searchwiz-linux-x64.deb
+            searchwiz-linux-x64.tar.gz
+            searchwiz-macos-apple-silicon.dmg
+            searchwiz-macos-intel.dmg
+            searchwiz-windows-x64-portable.zip
+            searchwiz-windows-x64-setup.exe
             install.ps1
             install.sh
           )
@@ -198,4 +224,4 @@ jobs:
           notes_file="docs/releases/${GITHUB_REF_NAME#v}.md"
           notes=(--generate-notes)
           if [[ -f "$notes_file" ]]; then notes=(--notes-file "$notes_file"); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "FindWiz $GITHUB_REF_NAME" "${notes[@]}" --latest dist/*
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "SearchWiz $GITHUB_REF_NAME" "${notes[@]}" --latest dist/*

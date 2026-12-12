@@ -11,15 +11,15 @@ import tempfile
 binary = Path(sys.argv[1]).resolve(strict=True)
 version = sys.argv[2]
 actual_version = subprocess.check_output([binary, "--version"], text=True).strip()
-assert actual_version == f"findwiz-cli {version}", actual_version
+assert actual_version == f"searchwiz-cli {version}", actual_version
 
-with tempfile.TemporaryDirectory(prefix="findwiz-package-") as directory:
+with tempfile.TemporaryDirectory(prefix="searchwiz-package-") as directory:
     root = Path(directory)
     fixture = root / "files with spaces"
     fixture.mkdir()
-    filename = "findwiz-package-check.txt"
+    filename = "searchwiz-package-check.txt"
     sample = fixture / filename
-    sample.write_text("FindWiz", encoding="utf-8")
+    sample.write_text("SearchWiz", encoding="utf-8")
     cli = [binary, "--state-dir", root / "state", "--json"]
 
     indexed = json.loads(subprocess.check_output([*cli, "index", fixture], text=True))

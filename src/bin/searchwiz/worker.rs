@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use cap_fs_ext::MetadataExt;
 use eframe::egui;
-use findwiz::index::{Index, IndexStats, SearchHit};
-use findwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
+use searchwiz::index::{Index, IndexStats, SearchHit};
+use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
 
 use super::drives::{self, DriveRoot};
 
@@ -281,7 +281,7 @@ impl Workers {
         self.delivery.job(move || {
             let title = match picker {
                 FolderPicker::Source => "Choose a folder to search",
-                FolderPicker::IndexStorage => "Choose a local folder for the FindWiz index",
+                FolderPicker::IndexStorage => "Choose a local folder for the SearchWiz index",
             };
             let mut dialog = rfd::FileDialog::new().set_title(title);
             let initial = initial
@@ -314,7 +314,7 @@ impl Workers {
     #[cfg(windows)]
     pub(super) fn windows_search(&self, path: PathBuf, include: bool) {
         self.delivery.job(move || {
-            use findwiz::windows_search;
+            use searchwiz::windows_search;
 
             let status = if include {
                 windows_search::include_folder(&path)
