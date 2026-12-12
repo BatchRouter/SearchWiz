@@ -7,29 +7,24 @@
   · <a href="#command-line">Command line</a>
   · <a href="#the-wiz-family">The Wiz family</a>
 </p>
-<p align="center"><img src="site/assets/social-card.png" width="720" alt="FindWiz filename search with an illustrative results list."></p>
-
-`final_v2_REALLY_final.docx`? `IMG_4032.jpg`? That one spreadsheet that’s *somewhere* on the NAS? FindWiz builds a local index of the file and folder names you care about, so search answers right away instead of crawling your disk every time you ask. It only reads names and locations. Your file contents stay unopened.
 
 ## Install
 
-Every package has the desktop app and the [command-line tool](#command-line). Pick your system and go.
+Copy, paste, done. Each command downloads the latest release, checks it against the release’s SHA-256 manifest, and installs FindWiz for your account with no admin prompt.
 
-### Quick install on Windows
-
-Paste this into PowerShell. It works in the Windows PowerShell 5.1 that comes with Windows and in PowerShell 7:
+**Windows** (PowerShell):
 
 ```powershell
 irm https://linkek.github.io/FindWiz/install.ps1 | iex
 ```
 
-It downloads the setup EXE from the latest release, checks it against the release’s SHA-256 manifest, and installs FindWiz for your account with no admin prompt. The [script](install.ps1) is short and readable, so feel free to read it first.
-
-On macOS or Linux, the shell installer works the same way:
+**macOS and Linux** (terminal):
 
 ```sh
 curl -fsSL https://linkek.github.io/FindWiz/install.sh | sh
 ```
+
+That’s it: you get the desktop app and the [command-line tool](#command-line). The installers are short and readable ([install.ps1](install.ps1), [install.sh](install.sh)), so feel free to read them first. Want a specific version, the setup wizard, or a manual download? Read on.
 
 ### Downloads
 
@@ -77,6 +72,12 @@ Trust, but verify: compare the downloaded file’s SHA-256 hash with the entry f
 - **macOS.** FindWiz requires macOS 12 or later. The app bundles are ad-hoc signed and ship without Apple notarization. For a Gatekeeper prompt, see [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445).
 
 </details>
+
+## What it does
+
+<p align="center"><img src="site/assets/social-card.png" width="720" alt="FindWiz filename search with an illustrative results list."></p>
+
+`final_v2_REALLY_final.docx`? `IMG_4032.jpg`? That one spreadsheet that’s *somewhere* on the NAS? FindWiz builds a local index of the file and folder names you care about, so search answers right away instead of crawling your disk every time you ask. It only reads names and locations. Your file contents stay unopened.
 
 ## Search your files
 
