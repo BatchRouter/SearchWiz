@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#16141e">
+  <meta name="theme-color" content="#11151c">
   <title>SearchWiz – Indexed File Search for Windows, macOS &amp; Linux</title>
   <meta name="description" content="Find files and folders by name with SearchWiz, a free local file search app and CLI for Windows, macOS, and Linux.">
   <meta name="robots" content="index,follow,max-image-preview:large">
@@ -49,11 +49,11 @@
     <nav class="shell nav" aria-label="Main navigation">
       <a class="brand" href="#top"><img src="assets/searchwiz.svg" width="36" height="36" alt="">SearchWiz</a>
       <div class="nav-links">
-        <a class="desktop-nav" href="#how-it-works">How it works</a>
-        <a class="desktop-nav" href="#terminal">CLI</a>
-        <a class="desktop-nav" href="https://batchrouter.github.io/StartWiz/">StartWiz</a>
+        <a class="desktop-nav" href="#quick-start">Quick start</a>
+        <a class="desktop-nav" href="#features">Features</a>
+        <a class="desktop-nav" href="#research-and-benchmarks">Benchmarks</a>
         <a href="https://github.com/BatchRouter/SearchWiz">GitHub</a>
-        <a class="nav-download" href="#download">Download</a>
+        <a class="nav-download" href="#install">Install</a>
       </div>
     </nav>
   </header>
@@ -64,7 +64,7 @@
         <p class="eyebrow">Local file search</p>
         <h1 id="hero-title">Find that file<span>.</span></h1>
         <p class="hero-description">Type part of a filename to search the folders you’ve indexed, right from your desktop or terminal.</p>
-        <div class="hero-actions"><a class="button" href="#download">Get SearchWiz</a><a href="#demo">Try the search</a></div>
+        <div class="hero-actions"><a class="button" href="#install">Install SearchWiz</a><a href="#demo">Try the search</a></div>
         <p class="availability">Free for Windows, macOS, and Linux</p>
       </div>
 
@@ -98,32 +98,13 @@
       </figure>
     </section>
 
-    <section class="workflow shell" id="how-it-works" aria-labelledby="workflow-title">
-      <div class="workflow-intro"><h2 id="workflow-title">How it works</h2><p>SearchWiz keeps a local index of file and folder names, with their locations.</p></div>
-      <div class="feature-list">
-        <article class="feature"><span class="feature-icon result-icon folder" aria-hidden="true"></span><div><h3>Choose what to index</h3><p>Select the local drives, network drives, or folders you want to search. SearchWiz indexes names and locations without reading file contents. You can choose which drive or folder holds the index.</p><a href="https://github.com/BatchRouter/SearchWiz#choose-where-to-store-the-index">Index storage setup</a></div></article>
-        <article class="feature"><span class="feature-icon search-icon" aria-hidden="true"></span><div><h3>Search by name</h3><p>Enter part of a file or folder name, or an extension. Search while the index builds, and see the location of each match.</p></div></article>
-        <article class="feature"><span class="feature-icon refresh-icon" aria-hidden="true">↻</span><div><h3>Quick search on Windows</h3><p>Press Ctrl+Shift+K or use the notification-area icon to search from anywhere on your desktop. SearchWiz keeps indexing when you close its main window.</p><a href="https://github.com/BatchRouter/SearchWiz#quick-search-on-windows">Quick search setup</a></div></article>
-        <article class="feature"><span class="feature-icon result-icon folder" aria-hidden="true"></span><div><h3>Search from your desktop launcher</h3><p>On Windows, choose which local folders to include in Windows Search for taskbar results. On GNOME, search your SearchWiz index directly from Activities after installing the Debian or RPM package.</p><a href="https://github.com/BatchRouter/SearchWiz#search-from-your-desktop-launcher">Desktop search setup</a></div></article>
-      </div>
-    </section>
-
-    <section class="terminal-section" id="terminal" aria-labelledby="terminal-title">
-      <div class="terminal-layout shell">
-        <div><h2 id="terminal-title">Search from your terminal.</h2><p>The included <code>searchwiz-cli</code> uses the same local index as the desktop app. Request JSON when you need results in a script.</p><a href="https://github.com/BatchRouter/SearchWiz#command-line">Read the CLI guide</a></div>
-        <div class="terminal-panel"><p>Terminal</p><pre><code><span aria-hidden="true">$ </span>searchwiz-cli index ./Documents
-<span aria-hidden="true">$ </span>searchwiz-cli search "project brief"
-<span aria-hidden="true">$ </span>searchwiz-cli --json search "report"</code></pre></div>
-      </div>
-    </section>
-
-    <section class="download-section" id="download" aria-labelledby="download-title">
+    <section class="download-section" id="install" aria-labelledby="download">
       <div class="shell">
-        <div class="download-heading"><h2 id="download-title">Download SearchWiz.</h2><p>Includes the desktop app and command-line tool.</p></div>
+        <div class="download-heading"><h2 id="download">Install</h2><p>The commands verify the package’s SHA-256 hash before installing for your account.</p></div>
         <div class="download-grid">
           <article class="download-card">
             <h3>Windows x64</h3>
-            <p>Paste this into PowerShell. It downloads the setup, checks its SHA-256 hash, and installs SearchWiz for your account.</p>
+            <p>Run in Windows PowerShell 5.1 or PowerShell 7.</p>
             <pre class="install-command"><code>irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex</code></pre>
             <p>Or run the installer or extract the portable ZIP.</p>
             <a class="download-primary" href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe">Windows setup <small>EXE</small></a>
@@ -132,7 +113,7 @@
           </article>
           <article class="download-card">
             <h3>macOS</h3>
-            <p>Requires macOS 12 or later. The universal disk image works on Apple Silicon and Intel Macs.</p>
+            <p>Run in Terminal with <code>curl</code>. Requires macOS 12 or later on Apple Silicon or Intel.</p>
             <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg">Universal disk image <small>DMG</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg">Apple Silicon disk image <small>DMG</small></a>
@@ -142,27 +123,88 @@
           </article>
           <article class="download-card">
             <h3>Linux x64</h3>
-            <p>Install the package for your distribution or extract the portable archive.</p>
+            <p>Run in a terminal with <code>curl</code>, <code>sh</code>, <code>tar</code>, and <code>sha256sum</code> or <code>shasum</code>.</p>
             <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb">Debian and Ubuntu <small>DEB</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm">Fedora <small>RPM</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz">Portable archive <small>TAR.GZ</small></a>
           </article>
         </div>
-        <div class="release-links"><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh">Shell installer for macOS and Linux</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest">Release notes</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS">SHA-256 checksums</a><a href="https://github.com/BatchRouter/SearchWiz#build-from-source">Build from source</a><a href="https://github.com/BatchRouter/SearchWiz#install">Setup instructions</a></div>
+        <div class="release-links"><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh">Download the shell installer</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest">Release notes</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS">SHA-256 checksums</a><a href="https://github.com/BatchRouter/SearchWiz#upgrade-from-findwiz">Upgrade from FindWiz</a><a href="https://github.com/BatchRouter/SearchWiz#install">Setup instructions</a></div>
       </div>
     </section>
 
-    <aside class="companion shell" aria-labelledby="companion-title">
-      <div><h2 id="companion-title">What’s taking up space?</h2><p>Use SpaceWiz to see where your storage goes and explore the biggest files and folders.</p></div>
-      <a href="https://batchrouter.github.io/SpaceWiz/">Explore SpaceWiz <span aria-hidden="true">↗</span></a>
-    </aside>
+    <section class="terminal-section" id="quick-start" aria-labelledby="quick-start-title">
+      <div class="terminal-layout shell">
+        <div>
+          <h2 id="quick-start-title">Quick start</h2>
+          <p>Open SearchWiz and choose the folders or drives you want to search. Select <strong>Start indexing</strong>, then type part of a filename or folder name. Results appear as the index builds.</p>
+          <p>The <code>srw</code> and <code>searchwiz-cli</code> commands use the same local index.</p>
+          <a href="https://github.com/BatchRouter/SearchWiz#command-line">Read the command-line guide</a>
+        </div>
+        <div class="terminal-panel" id="terminal">
+          <p id="search-example">Search from a terminal</p>
+          <pre tabindex="0" role="region" aria-labelledby="search-example"><code>srw index "$HOME/Documents"
+srw search "project brief"
+srw --json search "report"</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="workflow shell" id="features" aria-labelledby="features-title">
+      <div class="workflow-intro" id="how-it-works"><h2 id="features-title">Features</h2><p>SearchWiz indexes file names, folder names, and paths. It leaves file contents unopened.</p></div>
+      <div class="feature-list">
+        <article class="feature"><span class="feature-icon result-icon folder" aria-hidden="true"></span><div><h3>Choose your sources and index folder</h3><p>Index local folders and mounted network shares. Move the index to a writable local folder and keep the sources you selected.</p><a href="https://github.com/BatchRouter/SearchWiz#choose-where-to-store-the-index">Set up index storage</a></div></article>
+        <article class="feature"><span class="feature-icon refresh-icon" aria-hidden="true">↻</span><div><h3>Keep the index current</h3><p>SearchWiz watches your sources while it runs and refreshes sources it cannot watch. Search stays available during a rebuild.</p></div></article>
+        <article class="feature"><span class="feature-icon search-icon" aria-hidden="true"></span><div><h3>Quick search on Windows</h3><p>Press Ctrl+Shift+K or use the notification-area icon to open quick search. Closing the main window keeps SearchWiz running in the notification area.</p><a href="https://github.com/BatchRouter/SearchWiz#quick-search-on-windows">Configure quick search</a></div></article>
+        <article class="feature"><span class="feature-icon result-icon folder" aria-hidden="true"></span><div><h3>Find files from your desktop launcher</h3><p>On Linux, the DEB and RPM packages add SearchWiz results to GNOME Activities. On Windows, you can separately choose folders to include in Windows Search for taskbar results.</p><a href="https://github.com/BatchRouter/SearchWiz#search-from-your-desktop-launcher">Set up desktop search</a></div></article>
+      </div>
+    </section>
+
+    <section class="research shell" id="research-and-benchmarks" aria-labelledby="research-title">
+      <div class="research-intro">
+        <h2 id="research-title">Research and benchmarks</h2>
+        <p>SearchWiz uses SQLite for incremental writes, atomic updates, and search results that stay available during a rebuild. The current index stores each parent path once and uses trigrams to narrow substring searches before checking the full filename.</p>
+      </div>
+      <div class="benchmark-table" role="region" aria-labelledby="benchmark-caption" tabindex="0">
+        <table>
+          <caption id="benchmark-caption">Paired Windows 11 study with 500,001 synthetic entries</caption>
+          <thead><tr><th scope="col">Measurement</th><th scope="col">FindWiz 0.2.2</th><th scope="col">SearchWiz 0.3.0</th><th scope="col">Packed prototype</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Index size</th><td>248.6 MiB</td><td>131.0 MiB</td><td>45.9 MiB</td></tr>
+            <tr><th scope="row">Build and persist</th><td>118.67 s</td><td>12.53 s</td><td>0.78 s</td></tr>
+            <tr><th scope="row">Warm reopen</th><td>2.02 ms</td><td>1.90 ms</td><td>1,071.86 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The packed prototype wrote a smaller snapshot and took longer to reopen. It did not implement live writes or crash recovery. The paired run excludes filesystem enumeration and measures warm queries. Some short searches and live renames were slower on the new SQLite layout.</p>
+      <div class="text-links"><a href="https://github.com/BatchRouter/SearchWiz/blob/main/docs/performance.md#release-benchmarks">Full results and limits</a><a href="https://github.com/BatchRouter/SearchWiz/blob/main/docs/performance.md#reproduce-the-comparison">Reproduce the study</a><a href="https://github.com/BatchRouter/SearchWiz/blob/main/docs/design-research.md">Design research</a></div>
+    </section>
+
+    <section class="terminal-section" id="build-from-source" aria-labelledby="build-title">
+      <div class="terminal-layout shell">
+        <div><h2 id="build-title">Build from source</h2><p>Install stable Rust and the native build tools for your platform. The release build includes the desktop app and both CLI commands.</p><a href="https://github.com/BatchRouter/SearchWiz#build-from-source">Platform prerequisites and CLI-only build</a></div>
+        <div class="terminal-panel"><p id="source-example">Build the release binaries</p><pre tabindex="0" role="region" aria-labelledby="source-example"><code>git clone https://github.com/BatchRouter/SearchWiz.git
+cd SearchWiz
+cargo build --locked --release --bin searchwiz --bin searchwiz-cli --bin srw</code></pre></div>
+      </div>
+    </section>
+
+    <section class="companion shell" id="the-wiz-family" aria-labelledby="family-title">
+      <div><h2 id="family-title">The Wiz family</h2><p>SearchWiz is a BatchRouter project. Find downloads and setup guides at StartWiz.</p></div>
+      <div class="text-links"><a href="https://batchrouter.github.io/StartWiz/">StartWiz</a><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a><a href="https://github.com/BatchRouter/ZipWiz">ZipWiz</a></div>
+    </section>
+
+    <section class="license shell" id="license" aria-labelledby="license-title">
+      <h2 id="license-title">License</h2>
+      <p>SearchWiz uses the <a href="https://github.com/BatchRouter/SearchWiz/blob/main/LICENSE">Apache License 2.0</a>. See the <a href="https://github.com/BatchRouter/SearchWiz/blob/main/NOTICE">project notices</a> and the third-party licenses included with the release packages.</p>
+    </section>
   </main>
 
   <footer class="site-footer">
     <div class="shell footer-layout">
       <a class="brand" href="#top"><img src="assets/searchwiz.svg" width="30" height="30" alt="">SearchWiz</a>
-      <div><a href="https://batchrouter.com/">BatchRouter</a><a href="https://github.com/BatchRouter/SearchWiz">Source on GitHub</a><a href="https://github.com/BatchRouter/SearchWiz/issues">Report an issue</a><a href="https://github.com/BatchRouter/SearchWiz/blob/main/LICENSE">License</a></div>
+      <div><a href="https://batchrouter.com/">BatchRouter</a><a href="https://github.com/BatchRouter/SearchWiz">Source on GitHub</a><a href="https://github.com/BatchRouter/SearchWiz/issues">Report an issue</a><a href="#license">License</a></div>
     </div>
   </footer>
 </body>
