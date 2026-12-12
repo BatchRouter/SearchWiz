@@ -4,7 +4,7 @@
 #
 # To pin a release or show the setup wizard, run the same script as a script block:
 #
-#   & ([scriptblock]::Create((irm https://linkek.github.io/FindWiz/install.ps1))) -Version v0.2.1 -Interactive
+#   & ([scriptblock]::Create((irm https://linkek.github.io/FindWiz/install.ps1))) -Version v0.2.2 -Interactive
 #
 # `irm | iex` cannot pass parameters, so FINDWIZ_VERSION=vX.Y.Z and FINDWIZ_INTERACTIVE=1
 # work as fallbacks. A downloaded copy runs with:
@@ -25,7 +25,7 @@
     $ProgressPreference = 'SilentlyContinue'
     if (-not $Interactive -and $env:FINDWIZ_INTERACTIVE -eq '1') { $Interactive = [switch] $true }
     if ($Version -and $Version -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
-        throw "Use a release tag in vX.Y.Z format, such as v0.2.1. Got: $Version"
+        throw "Use a release tag in vX.Y.Z format, such as v0.2.2. Got: $Version"
     }
 
     $architecture = $env:PROCESSOR_ARCHITEW6432

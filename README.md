@@ -51,10 +51,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://linkek.github.io/FindWiz/install.ps1))) -Version v0.2.1 -Interactive
+& ([scriptblock]::Create((irm https://linkek.github.io/FindWiz/install.ps1))) -Version v0.2.2 -Interactive
 ```
 
-Or set `$env:FINDWIZ_VERSION = 'v0.2.1'` (and `$env:FINDWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://linkek.github.io/FindWiz/install.sh | sh -s -- --version v0.2.1`.
+Or set `$env:FINDWIZ_VERSION = 'v0.2.2'` (and `$env:FINDWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://linkek.github.io/FindWiz/install.sh | sh -s -- --version v0.2.2`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
@@ -113,7 +113,7 @@ Choose **Open FindWiz** in quick search or from the notification-area icon’s r
 
 ## Command line
 
-The command line goes by two names: **`findwiz-cli`** and the Wiz family shortcut **`fwz`**. They’re the same tool with the same options and the same index, so pick whichever is easier to type. `fwz` ships with releases after v0.2.1. Older releases only have `findwiz-cli`.
+The command line goes by two names: **`findwiz-cli`** and the Wiz family shortcut **`fwz`**. They’re the same tool with the same options and the same index, so pick whichever is easier to type. `fwz` ships with v0.2.2 and later. Older releases only have `findwiz-cli`.
 
 ```sh
 fwz index "$HOME/Documents" "$HOME/Pictures"
