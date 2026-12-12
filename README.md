@@ -3,21 +3,34 @@
 <p align="center">
   <a href="https://github.com/BatchRouter/SearchWiz/releases/latest"><strong>Download SearchWiz</strong></a>
   · <a href="https://batchrouter.github.io/SearchWiz/">Try the search demo</a>
-  · <a href="#command-line">Command line</a>
+  · <a href="#quick-start">Quick start</a>
+  · <a href="#research-and-benchmarks">Benchmarks</a>
   · <a href="#the-wiz-family">The Wiz family</a>
 </p>
 
 ## Install
 
-Each command downloads the latest release, checks it against the release’s SHA-256 manifest, and installs SearchWiz for your account.
+Choose the command for your platform. It downloads the latest release, checks the package against the release’s SHA-256 manifest, and installs SearchWiz for your account.
 
-**Windows PowerShell**
+### Windows x64
+
+Run this in Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
 irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex
 ```
 
-**macOS and Linux terminal**
+### Linux x64
+
+Open a terminal with `curl`, `sh`, `tar`, and either `sha256sum` or `shasum`. The installer adds the launcher and installs the commands under `~/.local/bin`.
+
+```sh
+curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh
+```
+
+### macOS 12 or later
+
+Open Terminal on an Intel or Apple Silicon Mac with `curl` available. The installer puts SearchWiz in `~/Applications` and links the commands into `~/.local/bin`.
 
 ```sh
 curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh
@@ -59,7 +72,7 @@ Or set `$env:SEARCHWIZ_VERSION = 'v0.3.0'` (and `$env:SEARCHWIZ_INTERACTIVE = '1
 
 For an older FindWiz version, use the installer script attached to the [FindWiz release](https://github.com/BatchRouter/SearchWiz/releases/tag/v0.2.2) and pass its tag. For 0.2.2, use `-Version v0.2.2` in PowerShell or `--version v0.2.2` with the shell installer.
 
-On Linux, the shell installer adds a desktop launcher and puts the executables in `~/.local/bin`. On macOS, it installs the app in `~/Applications` and links the command-line tool into `~/.local/bin`.
+On macOS, use the website command for reinstalls and updates. The archived v0.3.0 shell script could leave an old installation marker behind. The current installer uses a separate lock so the marker does not block it.
 
 ### Upgrade from FindWiz
 
@@ -84,13 +97,9 @@ Compare the downloaded file’s SHA-256 hash with the entry for that filename in
 
 </details>
 
-## What it does
+## Quick start
 
-<p align="center"><img src="site/assets/social-card.png" width="720" alt="SearchWiz filename search with an illustrative results list."></p>
-
-`final_v2_REALLY_final.docx`? `IMG_4032.jpg`? That one spreadsheet that’s *somewhere* on the NAS? SearchWiz builds a local index of the file and folder names you care about, so search answers right away instead of crawling your disk every time you ask. It only reads names and locations. Your file contents stay unopened.
-
-## Search your files
+### Search your files
 
 1. **Choose where to search.** On first launch, select one or more local or network drives. You can also use **Suggested folders**, **Browse…**, or enter an absolute folder path and choose **Add**. On Windows you can enter a UNC share such as `\\NAS\Documents`. On macOS or Linux, connect to the share in your operating system and choose its mounted directory.
 2. **Start indexing and search.** Choose **Start indexing**, then type part of a filename or folder name. Search ignores case, and results appear while entries are still being indexed. The footer shows the entry, folder, and skip counts and the location being scanned.
@@ -100,29 +109,7 @@ The desktop app and the command line share one local index for your account. Sea
 
 If a drive or share is offline, click the offline count in the footer to see which sources to reconnect. On macOS and Linux, enable **Keep the index updated after I sign in** in **Settings** to start indexing in the background when you sign in.
 
-### Choose where to store the index
-
-Under **Index storage** on the first-run screen or in **Settings**, choose **Choose index folder…**. Pick a writable local folder where you want SearchWiz to keep the database. Choose **Start indexing** on first run or **Save storage** in Settings. If you also changed your search sources, choose **Save changes**. **Use default** selects the original per-user location.
-
-If you already have an index, SearchWiz compacts it and verifies the new copy before switching to it. Your selected search sources carry over. The desktop app, background indexer, and command line share the active index. SearchWiz creates a `.findwiz-index` subfolder in a custom location. **Index storage** shows your selection and the space used by the index when available.
-
-If SearchWiz cannot remove the previous index after a move, `srw storage show` (or `searchwiz-cli storage show`) includes the path to the retained copy.
-
-### Quick search on Windows
-
-Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification area. Type to search, use the arrow keys to select a result, and press **Enter** to open it. Press **Esc** or switch to another window to dismiss quick search.
-
-In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
-
-Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
-
-### Search from your desktop launcher
-
-**Windows.** The installer registers a Start menu shortcut you can find with **Win+S**. To make an existing local folder eligible for taskbar file results, explicitly include it in Windows Search. Windows maintains that index and controls when those results appear. [Windows Search setup and permissions](docs/windows-search.md)
-
-**GNOME.** Install the DEB or RPM package and build your SearchWiz index. Open Activities with the Super key and type part of a filename. SearchWiz searches the existing index for that phrase, ignoring case. If SearchWiz doesn’t appear in results, check **Settings → Search** and enable SearchWiz. Sign out and back in if GNOME needs to reload the provider.
-
-## Command line
+### Command line
 
 Use `searchwiz-cli` or its shortcut `srw`. Both commands use the same local index.
 
@@ -151,6 +138,44 @@ srw status
 
 On Windows, `srw windows-search status <folder>` checks whether a folder is in the Windows Search index scope. Use `srw windows-search include <folder>` to request inclusion.
 
+<a name="what-it-does"></a>
+
+## Features
+
+<p align="center"><img src="site/assets/social-card.png" width="720" alt="SearchWiz filename search with an illustrative results list."></p>
+
+SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
+
+### Choose where to store the index
+
+Under **Index storage** on the first-run screen or in **Settings**, choose **Choose index folder…**. Pick a writable local folder where you want SearchWiz to keep the database. Choose **Start indexing** on first run or **Save storage** in Settings. If you also changed your search sources, choose **Save changes**. **Use default** selects the original per-user location.
+
+If you already have an index, SearchWiz compacts it and verifies the new copy before switching to it. Your selected search sources carry over. The desktop app, background indexer, and command line share the active index. SearchWiz creates a `.findwiz-index` subfolder in a custom location. **Index storage** shows your selection and the space used by the index when available.
+
+If SearchWiz cannot remove the previous index after a move, `srw storage show` (or `searchwiz-cli storage show`) includes the path to the retained copy.
+
+### Quick search on Windows
+
+Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification area. Type to search, use the arrow keys to select a result, and press **Enter** to open it. Press **Esc** or switch to another window to dismiss quick search.
+
+In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
+
+Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+
+### Search from your desktop launcher
+
+**Windows.** The installer registers a Start menu shortcut you can find with **Win+S**. To make an existing local folder eligible for taskbar file results, explicitly include it in Windows Search. Windows maintains that index and controls when those results appear. [Windows Search setup and permissions](docs/windows-search.md)
+
+**GNOME.** Install the DEB or RPM package and build your SearchWiz index. Open Activities with the Super key and type part of a filename. SearchWiz searches the existing index for that phrase, ignoring case. If SearchWiz doesn’t appear in results, check **Settings → Search** and enable SearchWiz. Sign out and back in if GNOME needs to reload the provider.
+
+## Research and benchmarks
+
+SearchWiz uses SQLite for incremental writes, atomic updates, and search results that stay available while the index changes. It stores each parent path once and uses trigrams to narrow queries before checking the full filename. The [design research](docs/design-research.md) covers the alternatives and the update strategy.
+
+In a paired Windows 11 run with 500,001 synthetic entries, SearchWiz 0.3.0 used **131.0 MiB**, down from **248.6 MiB** in FindWiz 0.2.2. Building and checkpointing took **12.53 seconds**, down from **118.67 seconds** in that run. A static packed prototype was smaller at **45.9 MiB** and took longer to reopen. It did not implement live writes or crash recovery.
+
+The paired run excludes filesystem enumeration and measures warm queries. Some short searches and live renames were slower on the new layout. See the [complete results and limits](docs/performance.md#release-benchmarks) and [commands to reproduce the study](docs/performance.md#reproduce-the-comparison).
+
 ## Build from source
 
 Install the current [stable Rust toolchain](https://rustup.rs/). On Windows, use the MSVC Rust toolchain and Visual Studio C++ Build Tools. On macOS, install the Xcode Command Line Tools. On Ubuntu, follow the **Install Linux build and smoke-test dependencies** step in the [build workflow](.github/workflows/native-release.yml).
@@ -174,6 +199,8 @@ Find installers and setup guides for the Wiz family at [StartWiz](https://batchr
 | --- | --- | --- |
 | [SpaceWiz](https://github.com/BatchRouter/SpaceWiz) | Shows what’s taking up space with a clickable disk map | `spacewiz-scan` · `swz` |
 | **SearchWiz** (you are here) | Finds files by name from an index you control | `searchwiz-cli` · `srw` |
+| [CopyWiz](https://github.com/BatchRouter/CopyWiz) | Copies files and can verify the destination bytes | `copywiz` · `cwz` |
+| [ZipWiz](https://github.com/BatchRouter/ZipWiz) | Creates and manages archives | `zipwiz` |
 
 
 ## License
