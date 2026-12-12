@@ -7,13 +7,26 @@
   · <a href="#command-line">Command line</a>
   · <a href="#the-wiz-family">The Wiz family</a>
 </p>
-<p align="center"><img src="site/assets/social-card.png" width="720" alt="FindWiz filename search with an illustrative results list."></p>
-
-`final_v2_REALLY_final.docx`? `IMG_4032.jpg`? That one spreadsheet that’s *somewhere* on the NAS? FindWiz builds a local index of the file and folder names you care about, so search answers right away instead of crawling your disk every time you ask. It only reads names and locations. Your file contents stay unopened.
 
 ## Install
 
-Every package has the desktop app and the [command-line tool](#command-line). Pick your system and go.
+Copy, paste, done. Each command downloads the latest release, checks it against the release’s SHA-256 manifest, and installs FindWiz for your account with no admin prompt.
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://linkek.github.io/FindWiz/install.ps1 | iex
+```
+
+**macOS and Linux** (terminal):
+
+```sh
+curl -fsSL https://linkek.github.io/FindWiz/install.sh | sh
+```
+
+That’s it: you get the desktop app and the [command-line tool](#command-line). The installers are short and readable ([install.ps1](install.ps1), [install.sh](install.sh)), so feel free to read them first. Want a specific version, the setup wizard, or a manual download? Read on.
+
+### Downloads
 
 | System | Install | Portable |
 | --- | --- | --- |
@@ -28,14 +41,22 @@ Every package has the desktop app and the [command-line tool](#command-line). Pi
 
 ### Scripted installation
 
-Prefer a one-liner? Download the script for your system and compare its hash with the release manifest before you run it. The scripts install the latest release by default and check the package they download against the same manifest.
+The quick-install commands above fetch these same scripts. You can also download a script from the release, compare its hash with the release manifest, and run it yourself. Either way, the script installs the latest release by default and checks the package it downloads against the same manifest.
 
 | System | Script | Run after downloading |
 | --- | --- | --- |
 | Windows x64 | [install.ps1](https://github.com/Linkek/FindWiz/releases/latest/download/install.ps1) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` |
 | macOS and Linux | [install.sh](https://github.com/Linkek/FindWiz/releases/latest/download/install.sh) | `sh ./install.sh` |
 
-To pick a specific release, pass `-Version v0.2.1` on Windows or `--version v0.2.1` on macOS and Linux. On Windows, pass `-Interactive` to see the setup wizard.
+**Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
+
+```powershell
+& ([scriptblock]::Create((irm https://linkek.github.io/FindWiz/install.ps1))) -Version v0.2.1 -Interactive
+```
+
+Or set `$env:FINDWIZ_VERSION = 'v0.2.1'` (and `$env:FINDWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://linkek.github.io/FindWiz/install.sh | sh -s -- --version v0.2.1`.
+
+**“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
 On Linux, the shell installer adds a desktop launcher and puts the executables in `~/.local/bin`. On macOS, it installs the app in `~/Applications` and links the command-line tool into `~/.local/bin`.
 
@@ -51,6 +72,12 @@ Trust, but verify: compare the downloaded file’s SHA-256 hash with the entry f
 - **macOS.** FindWiz requires macOS 12 or later. The app bundles are ad-hoc signed and ship without Apple notarization. For a Gatekeeper prompt, see [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445).
 
 </details>
+
+## What it does
+
+<p align="center"><img src="site/assets/social-card.png" width="720" alt="FindWiz filename search with an illustrative results list."></p>
+
+`final_v2_REALLY_final.docx`? `IMG_4032.jpg`? That one spreadsheet that’s *somewhere* on the NAS? FindWiz builds a local index of the file and folder names you care about, so search answers right away instead of crawling your disk every time you ask. It only reads names and locations. Your file contents stay unopened.
 
 ## Search your files
 
