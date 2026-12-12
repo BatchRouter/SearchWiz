@@ -112,6 +112,8 @@ h2 { font-size: clamp(2.3rem, 4.35vw, 3.9rem); letter-spacing: -.055em; }
 .download-card a:last-of-type { padding-bottom: 0; }
 .download-card a:hover { text-decoration: underline; }
 .download-card small { font-size: .68rem; font-weight: 500; white-space: nowrap; }
+.install-command { margin: 0 0 .8rem; padding: .7rem .85rem; border-radius: 6px; background: #17131f; color: #f5f0ff; user-select: all; }
+.install-command code { white-space: pre-wrap; word-break: break-all; }
 .release-links { display: flex; flex-wrap: wrap; gap: .75rem 1.35rem; margin-top: 1.35rem; color: #4a2d71; font-size: .88rem; }
 
 .companion { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem 2rem; padding-block: 2.5rem; }
