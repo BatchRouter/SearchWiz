@@ -12,44 +12,49 @@
 #endif
 
 [Setup]
+; Preserve the installer identity and previous installation directory on upgrade.
 AppId={{FC613F00-6C59-4575-8CEC-157B9C1D8964}
-AppName=FindWiz
+AppName=SearchWiz
 AppVersion={#Version}
-AppPublisher=FindWiz contributors
-AppPublisherURL=https://linkek.github.io/FindWiz/
-AppSupportURL=https://github.com/Linkek/FindWiz/issues
-AppUpdatesURL=https://github.com/Linkek/FindWiz/releases
-DefaultDirName={localappdata}\Programs\FindWiz
+AppPublisher=BatchRouter
+AppPublisherURL=https://batchrouter.com/
+AppSupportURL=https://github.com/BatchRouter/SearchWiz/issues
+AppUpdatesURL=https://github.com/BatchRouter/SearchWiz/releases
+DefaultDirName={localappdata}\Programs\SearchWiz
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
-UninstallDisplayIcon={app}\findwiz.exe
+UninstallDisplayIcon={app}\searchwiz.exe
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesEnvironment=yes
 CloseApplications=yes
 RestartApplications=no
-SetupIconFile=..\..\assets\findwiz.ico
+SetupIconFile=..\..\assets\searchwiz.ico
 OutputDir={#DistDir}
-OutputBaseFilename=findwiz-windows-x64-setup
+OutputBaseFilename=searchwiz-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "{#BinaryDir}\findwiz.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#BinaryDir}\findwiz-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#BinaryDir}\fwz.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\searchwiz.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\searchwiz-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\srw.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\searchwiz.exe"; DestDir: "{app}"; DestName: "findwiz.exe"; Flags: ignoreversion
+Source: "{#BinaryDir}\searchwiz-cli.exe"; DestDir: "{app}"; DestName: "findwiz-cli.exe"; Flags: ignoreversion
+Source: "{#BinaryDir}\srw.exe"; DestDir: "{app}"; DestName: "fwz.exe"; Flags: ignoreversion
+Source: "..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#NoticesDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#NoticesDir}\COPYRIGHT-library.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\FindWiz"; Filename: "{app}\findwiz.exe"; WorkingDir: "{app}"; AppUserModelID: "io.github.linkek.findwiz"
+Name: "{userprograms}\SearchWiz"; Filename: "{app}\searchwiz.exe"; WorkingDir: "{app}"; AppUserModelID: "io.github.linkek.findwiz"
 
 [Run]
-Filename: "{app}\findwiz.exe"; Description: "Open FindWiz"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\searchwiz.exe"; Description: "Open SearchWiz"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -106,12 +111,12 @@ begin
     RaiseException('Could not record that the original user PATH was absent.');
   if not RegWriteStringValue(HKCU, InstallKey, PathEntryName, AppDir) then begin
     RegDeleteValue(HKCU, InstallKey, PathAbsentName);
-    RaiseException('Could not record the FindWiz user PATH entry.');
+    RaiseException('Could not record the SearchWiz user PATH entry.');
   end;
   if not RegWriteStringValue(HKCU, EnvKey, 'Path', UserPath + AppDir) then begin
     RegDeleteValue(HKCU, InstallKey, PathEntryName);
     RegDeleteValue(HKCU, InstallKey, PathAbsentName);
-    RaiseException('Could not add FindWiz to the user PATH.');
+    RaiseException('Could not add SearchWiz to the user PATH.');
   end;
 end;
 
@@ -134,7 +139,7 @@ begin
         if not RegDeleteValue(HKCU, EnvKey, 'Path') then
           RaiseException('Could not restore the original user environment.');
       end else if not RegWriteStringValue(HKCU, EnvKey, 'Path', UserPath) then
-        RaiseException('Could not remove FindWiz from the user PATH.');
+        RaiseException('Could not remove SearchWiz from the user PATH.');
     end;
   end;
   RegDeleteValue(HKCU, InstallKey, PathEntryName);
@@ -148,26 +153,39 @@ var
 begin
   Result := '';
   if Pos(';', ExpandConstant('{app}')) > 0 then
-    Result := 'Install FindWiz in a folder whose path does not contain a semicolon.'
+    Result := 'Install SearchWiz in a folder whose path does not contain a semicolon.'
   else if RegValueExists(HKCU, EnvKey, 'Path') and
     not RegQueryStringValue(HKCU, EnvKey, 'Path', ExistingPath) then
     Result := 'The existing user PATH is not a readable string.';
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+function StartupCommand(const Executable: String): String;
 begin
-  if CurStep = ssPostInstall then
+  Result := '"' + ExpandConstant('{app}\' + Executable) + '" --background';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ExistingCommand: String;
+begin
+  if CurStep = ssPostInstall then begin
     AddToUserPath;
+    if RegQueryStringValue(HKCU, RunKey, AppIdentity, ExistingCommand) and
+       (CompareText(ExistingCommand, StartupCommand('findwiz.exe')) = 0) then
+      if not RegWriteStringValue(HKCU, RunKey, AppIdentity, StartupCommand('searchwiz.exe')) then
+        Log('Could not update the existing sign-in command; its compatibility executable remains installed.');
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  StartupCommand: String;
+  ExistingCommand: String;
 begin
   if CurUninstallStep = usUninstall then begin
     RemoveFromUserPath;
-    if RegQueryStringValue(HKCU, RunKey, AppIdentity, StartupCommand) then
-      if CompareText(StartupCommand, '"' + ExpandConstant('{app}\findwiz.exe') + '" --background') = 0 then
+    if RegQueryStringValue(HKCU, RunKey, AppIdentity, ExistingCommand) then
+      if (CompareText(ExistingCommand, StartupCommand('searchwiz.exe')) = 0) or
+         (CompareText(ExistingCommand, StartupCommand('findwiz.exe')) = 0) then
         RegDeleteValue(HKCU, RunKey, AppIdentity);
   end;
 end;

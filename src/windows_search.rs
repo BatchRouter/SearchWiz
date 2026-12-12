@@ -125,7 +125,7 @@ mod native {
         // SAFETY: drive_root is a terminated drive root. The system indexer cannot
         // rely on drive letters mapped to a network share in a user session.
         if unsafe { GetDriveTypeW(drive_root.as_ptr()) } == DRIVE_REMOTE {
-            return Err("Choose a local folder for Windows Search. FindWiz can search a network folder using its own index.".into());
+            return Err("Choose a local folder for Windows Search. SearchWiz can search a network folder using its own index.".into());
         }
         if !path.is_dir() {
             return Err(format!(

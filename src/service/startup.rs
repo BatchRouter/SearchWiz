@@ -3,6 +3,7 @@
 use std::io;
 use std::path::Path;
 
+// Keep the login registration identity across upgrades.
 const ID: &str = "io.github.linkek.findwiz";
 const BACKGROUND: &str = "--background";
 
@@ -11,14 +12,14 @@ pub fn login_state() -> io::Result<bool> {
 }
 
 pub fn set_login_startup(enabled: bool, executable: &Path) -> io::Result<()> {
-    if std::env::var_os("FINDWIZ_STATE_DIR").is_some() {
+    if super::has_state_dir_override() {
         return Err(io::Error::other(
             "Sign-in startup can only be changed when using the default state directory.",
         ));
     }
     if enabled && (!executable.is_absolute() || !executable.is_file()) {
         return Err(io::Error::other(
-            "Could not locate the FindWiz desktop executable.",
+            "Could not locate the SearchWiz desktop executable.",
         ));
     }
     platform::configure(enabled, executable)
@@ -73,7 +74,7 @@ mod platform {
         command.push(BACKGROUND);
         if command.encode_wide().count() > 260 {
             return Err(io::Error::other(
-                "The FindWiz executable path is too long for Windows sign-in startup.",
+                "The SearchWiz executable path is too long for Windows sign-in startup.",
             ));
         }
         Ok(command)
@@ -83,8 +84,8 @@ mod platform {
     #[test]
     fn registry_command_keeps_unicode_and_spaces_within_the_executable_argument() {
         assert_eq!(
-            command(Path::new(r"C:\Test Files\Ångström\findwiz.exe")).unwrap(),
-            r#""C:\Test Files\Ångström\findwiz.exe" --background"#
+            command(Path::new(r"C:\Test Files\Ångström\searchwiz.exe")).unwrap(),
+            r#""C:\Test Files\Ångström\searchwiz.exe" --background"#
         );
     }
 }
@@ -115,7 +116,9 @@ mod platform {
             .to_str()
             .filter(|text| !text.chars().any(char::is_control))
             .ok_or_else(|| {
-                io::Error::other("The FindWiz executable path cannot be stored for login startup.")
+                io::Error::other(
+                    "The SearchWiz executable path cannot be stored for login startup.",
+                )
             })?;
         let content = registration(text);
         if let Some(parent) = path.parent() {
@@ -169,7 +172,7 @@ mod platform {
         let command = desktop_argument(r#"exec "$@""#);
         let executable = desktop_argument(executable);
         format!(
-            "[Desktop Entry]\nType=Application\nName=FindWiz background index\nExec=/bin/sh -c {command} findwiz {executable} {BACKGROUND}\nTerminal=false\n"
+            "[Desktop Entry]\nType=Application\nName=SearchWiz background index\nExec=/bin/sh -c {command} searchwiz {executable} {BACKGROUND}\nTerminal=false\n"
         )
     }
 
@@ -193,16 +196,18 @@ mod platform {
     #[cfg(all(test, not(target_os = "macos")))]
     #[test]
     fn desktop_entry_quotes_before_field_code_expansion() {
-        let desktop = registration("/home/Å Name/Files=$100%/findwiz");
+        let desktop = registration("/home/Å Name/Files=$100%/searchwiz");
         assert!(desktop.contains("Exec=/bin/sh -c "));
-        assert!(desktop.contains(r#" findwiz "/home/Å Name/Files=\\$100%%/findwiz" --background"#));
+        assert!(
+            desktop.contains(r#" searchwiz "/home/Å Name/Files=\\$100%%/searchwiz" --background"#)
+        );
         assert_eq!(desktop_argument(r#"exec "$@""#), r#""exec \\"\\$@\\"""#);
     }
 
     #[cfg(all(test, target_os = "macos"))]
     #[test]
     fn launch_agent_xml_preserves_argument_boundaries() {
-        let plist = registration("/Applications/A & B <x>.app/Contents/MacOS/findwiz");
-        assert!(plist.contains("<string>/Applications/A &amp; B &lt;x&gt;.app/Contents/MacOS/findwiz</string><string>--background</string>"));
+        let plist = registration("/Applications/A & B <x>.app/Contents/MacOS/searchwiz");
+        assert!(plist.contains("<string>/Applications/A &amp; B &lt;x&gt;.app/Contents/MacOS/searchwiz</string><string>--background</string>"));
     }
 }

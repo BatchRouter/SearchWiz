@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check FindWiz CLI results and measure repeated-process filename search."""
+"""Check SearchWiz CLI results and measure repeated-process filename search."""
 
 import argparse
 import json
@@ -23,12 +23,12 @@ def run(command):
     return result.stdout
 
 
-def findwiz(cli, state_dir, *arguments):
+def searchwiz(cli, state_dir, *arguments):
     return json.loads(run([cli, "--state-dir", state_dir, "--json", *arguments]))
 
 
 def search(cli, state_dir, query, limit=1_000):
-    return findwiz(cli, state_dir, "--limit", str(limit), "search", "--", query)["results"]
+    return searchwiz(cli, state_dir, "--limit", str(limit), "search", "--", query)["results"]
 
 
 def path_key(path):
@@ -107,7 +107,7 @@ def check_fixture(cli, workspace):
 
     entries = [(path, "symlink" if path.is_symlink() else "directory" if path.is_dir() else "file")
                for root in (primary, secondary) for path in root.rglob("*")]
-    build = findwiz(cli, state_dir, "index", primary, secondary)
+    build = searchwiz(cli, state_dir, "index", primary, secondary)
     if build["roots"] != 2 or build["skipped"] != 0:
         raise AssertionError(f"Expected two complete indexed roots, received {build}")
 
@@ -142,14 +142,14 @@ def check_fixture(cli, workspace):
 
     (primary / "rank-me").rename(primary / "born-after-rebuild")
     (secondary / "FOTO.jpg").unlink()
-    findwiz(cli, state_dir, "rebuild")
+    searchwiz(cli, state_dir, "rebuild")
     check_hits(actual_hits(search(cli, state_dir, "born-after-rebuild")),
                {(path_key(primary / "born-after-rebuild"), "file")}, "rebuilt rename")
     if any(Path(hit["path"]).name == "rank-me" for hit in search(cli, state_dir, "rank-me")):
         raise AssertionError("Rebuild retained an obsolete path")
     check_hits(actual_hits(search(cli, state_dir, "FOTO.jpg")), set(), "rebuilt deletion")
 
-    findwiz(cli, state_dir, "index", secondary)
+    searchwiz(cli, state_dir, "index", secondary)
     check_hits(actual_hits(search(cli, state_dir, "born-after-rebuild")), set(), "replaced root")
     check_hits(actual_hits(search(cli, state_dir, "other-root")),
                {(path_key(secondary / "other-root.txt"), "file")}, "retained root")
@@ -160,7 +160,7 @@ def check_fixture(cli, workspace):
         primary_alias = primary
     if os.name != "nt" or not nested_alias.exists() or not nested_alias.samefile(named_directory):
         nested_alias = named_directory
-    build = findwiz(cli, state_dir, "index", primary, primary_alias, nested_alias)
+    build = searchwiz(cli, state_dir, "index", primary, primary_alias, nested_alias)
     if build["roots"] != 2 or build["skipped"] != 0:
         raise AssertionError(f"Expected two distinct overlapping roots, received {build}")
     check_hits(actual_hits(search(cli, state_dir, "nested.txt")),
@@ -190,7 +190,7 @@ def check_background(cli, workspace):
     renamed = root / "marker-after-rename.txt"
     extra = root / "marker-created.txt"
     original.touch()
-    build = findwiz(cli, state_dir, "index", root)
+    build = searchwiz(cli, state_dir, "index", root)
     if build["entries"] != 1 or build["skipped"] != 0:
         raise AssertionError(f"Index should contain just the marker file: {build}")
     check_hits(actual_hits(search(cli, state_dir, "index.sqlite3")), set(), "state exclusion")
@@ -202,7 +202,7 @@ def check_background(cli, workspace):
     with tempfile.TemporaryFile() as logs:
         with subprocess.Popen(arguments, stdout=subprocess.DEVNULL, stderr=logs) as worker:
             try:
-                wait_for(lambda: findwiz(cli, state_dir, "status")["background_running"],
+                wait_for(lambda: searchwiz(cli, state_dir, "status")["background_running"],
                          "the background lock")
                 wait_for(lambda: bool(search(cli, state_dir, initial.name)), "startup catch-up")
                 subprocess.run(arguments, check=True, timeout=4, capture_output=True)
@@ -239,7 +239,7 @@ def check_background(cli, workspace):
                 if worker.poll() is None:
                     worker.terminate()
                     worker.wait(timeout=10)
-    if findwiz(cli, state_dir, "status")["background_running"]:
+    if searchwiz(cli, state_dir, "status")["background_running"]:
         raise AssertionError("CLI did not release its background lock when the process stopped")
     return {"watch_refresh_ms": refreshed_ms, "checks": ["isolated background process",
             "single instance", "startup catch-up", "create, rename and deletion", "state exclusion",
@@ -290,20 +290,20 @@ def benchmark(cli, rg, workspace, count, repeats):
                 queries["qu"].add((path_key(path), "file"))
     fixture_ms = (perf_counter() - started) * 1_000
 
-    build_ms, build = timed(findwiz, cli, state_dir, "index", data_dir)
+    build_ms, build = timed(searchwiz, cli, state_dir, "index", data_dir)
     if build["roots"] != 1 or build["skipped"] != 0:
         raise AssertionError(f"Benchmark fixture was incompletely indexed: {build}")
 
-    all_samples = {query: {"findwiz": [], "ripgrep": []} for query in queries}
+    all_samples = {query: {"searchwiz": [], "ripgrep": []} for query in queries}
     for trial in range(1 + repeats):
         for query, expected in queries.items():
-            def measure_findwiz():
+            def measure_searchwiz():
                 # Time through the end of stdout capture. Parse and compare outside the timer.
                 invocation = [cli, "--state-dir", state_dir, "--json", "search", query,
                               "--limit", str(len(expected) + 1)]
                 elapsed, output = timed(run, invocation)
-                check_hits(actual_hits(json.loads(output)["results"]), expected, f"FindWiz {query}")
-                all_samples[query]["findwiz"].append(elapsed)
+                check_hits(actual_hits(json.loads(output)["results"]), expected, f"SearchWiz {query}")
+                all_samples[query]["searchwiz"].append(elapsed)
 
             def measure_ripgrep():
                 elapsed, output = timed(rg_search, rg, data_dir, query)
@@ -311,7 +311,7 @@ def benchmark(cli, rg, workspace, count, repeats):
                 check_hits(paths, expected, f"ripgrep {query}")
                 all_samples[query]["ripgrep"].append(elapsed)
 
-            commands = (measure_findwiz, measure_ripgrep)
+            commands = (measure_searchwiz, measure_ripgrep)
             for measure in (reversed(commands) if trial % 2 else commands):
                 measure()
 
@@ -332,7 +332,7 @@ def benchmark(cli, rg, workspace, count, repeats):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cli", type=Path, required=True, help="Path to release findwiz-cli executable")
+    parser.add_argument("--cli", type=Path, required=True, help="Path to release searchwiz-cli executable")
     parser.add_argument("--fixture-parent", type=Path, default=Path(tempfile.gettempdir()),
                         help="Existing directory on the filesystem to test")
     parser.add_argument("--files", type=int, default=100_000, help="Number of benchmark files")
@@ -351,8 +351,8 @@ def main():
 
     cli = args.cli.resolve(strict=True)
     parent = args.fixture_parent.resolve(strict=True)
-    report = {"findwiz_version": run([cli, "--version"]).decode().strip()}
-    with tempfile.TemporaryDirectory(prefix="findwiz-acceptance-", dir=parent) as workspace:
+    report = {"searchwiz_version": run([cli, "--version"]).decode().strip()}
+    with tempfile.TemporaryDirectory(prefix="searchwiz-acceptance-", dir=parent) as workspace:
         workspace = Path(workspace)
         if workspace.resolve(strict=True).parent != parent:
             raise RuntimeError(f"Temporary directory escaped fixture parent: {workspace}")

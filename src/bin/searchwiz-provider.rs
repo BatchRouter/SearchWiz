@@ -11,12 +11,13 @@ mod linux {
 
     use async_io::Timer;
     use async_lock::Mutex as AsyncMutex;
-    use findwiz::index::{EntryKind, Index, SearchHit};
-    use findwiz::service;
     use futures_lite::{StreamExt, future::race};
+    use searchwiz::index::{EntryKind, Index, SearchHit};
+    use searchwiz::service;
     use zbus::fdo;
     use zbus::zvariant::{OwnedValue, Str, Value};
 
+    // The GNOME provider keeps its D-Bus identity across upgrades.
     const BUS_NAME: &str = "io.github.linkek.findwiz.SearchProvider";
     const OBJECT_PATH: &str = "/io/github/linkek/findwiz/SearchProvider";
     const QUERY_LIMIT: usize = 512;
@@ -162,7 +163,7 @@ mod linux {
                 .ok_or_else(|| fdo::Error::InvalidArgs("Search query is too long.".into()))?;
             let executable = std::env::current_exe()
                 .map_err(|error| fdo::Error::Failed(error.to_string()))?
-                .with_file_name("findwiz");
+                .with_file_name("searchwiz");
             launch(Command::new(executable).arg("--search").arg(query))
                 .map_err(|error| fdo::Error::Failed(error.to_string()))
         }
@@ -273,7 +274,7 @@ mod linux {
             .stderr(Stdio::null())
             .spawn()?;
         std::thread::Builder::new()
-            .name("findwiz-launch".into())
+            .name("searchwiz-launch".into())
             .spawn(move || {
                 let _ = child.wait();
             })?;
@@ -285,7 +286,7 @@ mod linux {
             .nth(1)
             .is_some_and(|arg| arg == "--version")
         {
-            println!("findwiz-provider {}", env!("CARGO_PKG_VERSION"));
+            println!("searchwiz-provider {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         async_io::block_on(async {
@@ -304,7 +305,7 @@ mod linux {
 #[cfg(target_os = "linux")]
 fn main() {
     if let Err(error) = linux::run() {
-        eprintln!("FindWiz GNOME search provider: {error}");
+        eprintln!("SearchWiz GNOME search provider: {error}");
         std::process::exit(1);
     }
 }

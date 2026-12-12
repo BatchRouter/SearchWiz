@@ -5,17 +5,17 @@ use eframe::egui::{
     self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Pos2, Rect, Response,
     RichText, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
 };
-use findwiz::index::{EntryKind, SearchHit};
-use findwiz::service::{self, Settings};
+use searchwiz::index::{EntryKind, SearchHit};
+use searchwiz::service::{self, Settings};
 
 use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
-use super::{FindWiz, SourceSelection, matches_drive};
+use super::{SearchWiz, SourceSelection, matches_drive};
 
 use wiz_ui::{ACCENT, BG, LINE, MUTED, PANEL, SURFACE};
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
 const SELECTED: Color32 = Color32::from_rgb(31, 57, 57);
-const SEARCH_ID: &str = "findwiz_query";
+const SEARCH_ID: &str = "searchwiz_query";
 
 pub(super) use wiz_ui::configure;
 
@@ -50,7 +50,7 @@ struct SourceOptions<'a> {
     show_drive_paths: bool,
 }
 
-impl FindWiz {
+impl SearchWiz {
     pub(super) fn show(&mut self, root_ui: &mut Ui, context: &egui::Context) {
         let keyboard_action = if self.preferences.is_none() && self.has_index_scope() {
             self.keyboard(context)
@@ -58,7 +58,7 @@ impl FindWiz {
         } else {
             None
         };
-        egui::Panel::bottom("findwiz_status")
+        egui::Panel::bottom("searchwiz_status")
             .frame(
                 Frame::new()
                     .fill(PANEL)
@@ -169,7 +169,7 @@ impl FindWiz {
                 Glyph::Search,
                 ACCENT,
             );
-            ui.label(RichText::new("FindWiz").size(23.0).strong());
+            ui.label(RichText::new("SearchWiz").size(23.0).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(!self.picker_open, egui::Button::new("Settings"))
@@ -253,7 +253,7 @@ impl FindWiz {
                 ui.label(RichText::new("Choose where to search").size(23.0).strong());
                 ui.label(
                     RichText::new(
-                        "Select the drives and folders FindWiz should search. The index stays on this device.",
+                        "Select the drives and folders SearchWiz should search. The index stays on this device.",
                     )
                     .color(MUTED),
                 );
@@ -359,7 +359,7 @@ impl FindWiz {
             });
         });
         egui::ScrollArea::vertical()
-            .id_salt("findwiz_results")
+            .id_salt("searchwiz_results")
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
@@ -526,7 +526,7 @@ impl FindWiz {
     }
 
     fn show_preferences(&mut self, context: &egui::Context) {
-        let response = egui::Modal::new(Id::new("findwiz_settings"))
+        let response = egui::Modal::new(Id::new("searchwiz_settings"))
             .frame(card().inner_margin(Margin::same(18)))
             .show(context, |ui| {
                 egui::ScrollArea::vertical()
@@ -764,7 +764,7 @@ impl FindWiz {
     fn login_controls(&self, ui: &mut Ui) -> Option<bool> {
         let mut enabled = self.login.unwrap_or(false);
         let label = if cfg!(windows) {
-            "Start FindWiz when I sign in"
+            "Start SearchWiz when I sign in"
         } else {
             "Keep the index updated after I sign in"
         };
