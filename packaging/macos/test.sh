@@ -126,4 +126,7 @@ if [[ -n "$legacy_archive" ]]; then
     printf 'Verified manual replacement of FindWiz.app preserves its launch path and index.\n'
 fi
 
-SEARCHWIZ_STATE_DIR="$stage/state" swift "$repo/packaging/macos/test-desktop.swift" "$app" "$version"
+# Launch the copy installed from the DMG, as users do. The window server can keep a launched bundle's disk image busy.
+hdiutil detach "$stage/mount"
+SEARCHWIZ_STATE_DIR="$stage/state" swift "$repo/packaging/macos/test-desktop.swift" \
+    "$installer_home/Applications/SearchWiz.app" "$version"
