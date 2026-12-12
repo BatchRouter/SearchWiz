@@ -57,7 +57,7 @@ Or set `$env:SEARCHWIZ_VERSION = 'v0.3.0'` (and `$env:SEARCHWIZ_INTERACTIVE = '1
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
-For older FindWiz versions, use the installer script attached to that [FindWiz release](https://github.com/BatchRouter/SearchWiz/releases/tag/v0.2.2).
+For an older FindWiz version, use the installer script attached to the [FindWiz release](https://github.com/BatchRouter/SearchWiz/releases/tag/v0.2.2) and pass its tag. For 0.2.2, use `-Version v0.2.2` in PowerShell or `--version v0.2.2` with the shell installer.
 
 On Linux, the shell installer adds a desktop launcher and puts the executables in `~/.local/bin`. On macOS, it installs the app in `~/Applications` and links the command-line tool into `~/.local/bin`.
 
