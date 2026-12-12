@@ -15,9 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::w;
 use wiz_ui::{BG, CONTROL_HEIGHT, LINE, MUTED};
 
-use super::{FindWiz, view, worker::SearchResult};
+use super::{SearchWiz, view, worker::SearchResult};
 
-const TITLE: &str = "FindWiz Quick Search";
+const TITLE: &str = "SearchWiz Quick Search";
 const WIDTH: f32 = 530.0;
 const BAR_HEIGHT: f32 = CONTROL_HEIGHT + 22.0;
 const MAX_HEIGHT: f32 = 332.0;
@@ -54,7 +54,7 @@ struct Session {
 }
 
 fn viewport_id() -> ViewportId {
-    ViewportId::from_hash_of("findwiz_quick_search")
+    ViewportId::from_hash_of("searchwiz_quick_search")
 }
 
 impl QuickSearch {
@@ -97,7 +97,7 @@ impl QuickSearch {
     }
 }
 
-impl FindWiz {
+impl SearchWiz {
     pub(super) fn show_quick_search(&mut self, context: &egui::Context) {
         let Some(session) = self.quick_search.session.clone() else {
             return;
@@ -273,7 +273,7 @@ impl Session {
     fn search_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let mut edit = wiz_ui::text_edit(ui, &mut self.query)
-                .id(egui::Id::new("findwiz_quick_query"))
+                .id(egui::Id::new("searchwiz_quick_query"))
                 .hint_text("Search for a file or folder")
                 .desired_width((ui.available_width() - 116.0).max(0.0))
                 .show(ui);
@@ -301,7 +301,7 @@ impl Session {
                 self.searching = true;
                 self.send(ui.ctx(), Action::Query(self.query.clone()));
             }
-            if ui.link("Open FindWiz").clicked() {
+            if ui.link("Open SearchWiz").clicked() {
                 self.send(ui.ctx(), Action::Desktop);
             }
         });
@@ -309,7 +309,7 @@ impl Session {
 
     fn results(&mut self, ui: &mut egui::Ui, (up, down, enter): (bool, bool, bool)) {
         if !self.has_index_scope {
-            ui.label(RichText::new("Choose search sources in FindWiz").color(MUTED));
+            ui.label(RichText::new("Choose search sources in SearchWiz").color(MUTED));
             return;
         }
         let Some(results) = &self.results else {
@@ -380,7 +380,7 @@ fn monitor_work_area(from_tray: bool) -> Option<RECT> {
 
 fn position_window(work: RECT, pixels_per_point: f32) {
     unsafe {
-        let hwnd = FindWindowW(null(), w!("FindWiz Quick Search"));
+        let hwnd = FindWindowW(null(), w!("SearchWiz Quick Search"));
         let mut process = 0;
         if hwnd.is_null()
             || GetWindowThreadProcessId(hwnd, &mut process) == 0

@@ -3,7 +3,9 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use super::{DriveKind, DriveRoot, network_filesystem};
+use wiz_mounts::{decode_mount_field, is_network_linux_mount};
+
+use super::{DriveKind, DriveRoot};
 
 pub(super) fn discover_roots() -> Vec<DriveRoot> {
     std::fs::read("/proc/self/mountinfo")
@@ -21,13 +23,7 @@ struct Mount<'a> {
 
 impl Mount<'_> {
     fn kind(&self) -> DriveKind {
-        let windows_share = matches!(self.filesystem, b"9p" | b"drvfs")
-            && (self.source.starts_with(b"//") || self.source.starts_with(b"\\134\\134"));
-        let fuse_share = self.filesystem == b"fuse"
-            && [b"sshfs#".as_slice(), b"curlftpfs#", b"davfs#"]
-                .iter()
-                .any(|prefix| self.source.starts_with(prefix));
-        if network_filesystem(self.filesystem) || windows_share || fuse_share {
+        if is_network_linux_mount(self.filesystem, self.source) {
             DriveKind::Network
         } else {
             DriveKind::Local
@@ -84,7 +80,7 @@ fn mountinfo_entry(line: &[u8]) -> Option<Mount<'_>> {
     if separator < 6 || fields.len() <= separator + 2 {
         return None;
     }
-    let path = PathBuf::from(OsString::from_vec(unescape_mount(fields[4])));
+    let path = PathBuf::from(OsString::from_vec(decode_mount_field(fields[4])));
     path.is_absolute().then_some(Mount {
         path,
         device: fields[2],
@@ -132,29 +128,6 @@ fn roots_from_mountinfo(mounts: &[u8]) -> Vec<DriveRoot> {
         }
     }
     roots
-}
-
-fn unescape_mount(value: &[u8]) -> Vec<u8> {
-    let mut decoded = Vec::with_capacity(value.len());
-    let mut index = 0;
-    while index < value.len() {
-        if value[index] == b'\\'
-            && let Some(
-                [
-                    hundreds @ b'0'..=b'3',
-                    tens @ b'0'..=b'7',
-                    ones @ b'0'..=b'7',
-                ],
-            ) = value.get(index + 1..index + 4)
-        {
-            decoded.push((hundreds - b'0') * 64 + (tens - b'0') * 8 + (ones - b'0'));
-            index += 4;
-            continue;
-        }
-        decoded.push(value[index]);
-        index += 1;
-    }
-    decoded
 }
 
 #[cfg(test)]

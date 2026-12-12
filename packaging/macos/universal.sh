@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-product=findwiz
-app_name=FindWiz
-cli=findwiz-cli
-shortcut=fwz
+product=searchwiz
+app_name=SearchWiz
+cli=searchwiz-cli
+shortcut=srw
 
 if [[ $# != 1 ]]; then
     printf 'Usage: %s <directory containing macOS DMGs>\n' "$0" >&2
@@ -65,10 +65,11 @@ done
 intel_resources="$intel_contents/Resources"
 apple_resources="$apple_contents/Resources"
 resources="$app/Contents/Resources"
-for notice in LICENSE THIRD-PARTY-NOTICES.txt COPYRIGHT-library.html; do
+for notice in LICENSE NOTICE THIRD-PARTY-NOTICES.txt COPYRIGHT-library.html; do
     [[ -s "$intel_resources/$notice" && -s "$apple_resources/$notice" ]]
 done
 cmp "$intel_resources/LICENSE" "$apple_resources/LICENSE"
+cmp "$intel_resources/NOTICE" "$apple_resources/NOTICE"
 
 # Both Cargo target graphs contribute to the universal application.
 {

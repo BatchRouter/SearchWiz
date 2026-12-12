@@ -107,8 +107,10 @@ def github_repository(package):
 def package_notices(package, sources):
     directory = Path(package["manifest_path"]).resolve().parent
     files = {path for path in directory.rglob("*") if packaged_notice(path)}
-    if declared := package["license_file"]:
-        files.add(directory / declared)
+    declared = package["license_file"]
+    declared_path = (directory / declared).resolve() if declared else None
+    if declared_path is not None:
+        files.add(declared_path)
     if package["name"] == "epaint_default_fonts":
         fonts = {
             path.name for path in (directory / "fonts").iterdir()
@@ -120,7 +122,8 @@ def package_notices(package, sources):
 
     documents = []
     for path in sorted(files):
-        relative = path.resolve().relative_to(directory).as_posix()
+        # Cargo can inherit a license file above this crate in its workspace.
+        relative = (Path(declared) if path == declared_path else path.resolve().relative_to(directory)).as_posix()
         label = f"{relative} (bundled font: {FONT_NOTICES[relative]})" if relative in FONT_NOTICES else relative
         documents.append((label, read_text(path)))
 
@@ -177,11 +180,11 @@ def rust_standard_library_notice():
 def render(target, packages):
     sources = json.loads((SUPPLEMENTS / "sources.json").read_text(encoding="utf-8"))
     lines = [
-        "FindWiz third-party notices",
+        "SearchWiz third-party notices",
         f"Release target: {target}",
         "",
         "Third-party components retain the licenses stated by their authors.",
-        "FindWiz's project license does not alter those licenses.",
+        "SearchWiz's project license does not alter those licenses.",
         "This inventory covers the locked Cargo release build, including build tools",
         "and code generators. Identical notice texts are listed once.",
         "",

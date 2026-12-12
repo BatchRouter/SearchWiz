@@ -28,7 +28,7 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
-use super::{FindWiz, Launch};
+use super::{Launch, SearchWiz};
 use shortcut::Shortcut;
 
 const WINDOW_CLASS: *const u16 = w!("io.github.linkek.findwiz.resident");
@@ -40,7 +40,7 @@ const TRAY_MESSAGE: u32 = WM_APP + 1;
 const CHANGE_SHORTCUT: u32 = WM_APP + 2;
 const STOP_RESIDENT: u32 = WM_APP + 3;
 const RETRY_ICON: usize = 1;
-const SHORTCUT_INPUT: &str = "findwiz_shortcut_input";
+const SHORTCUT_INPUT: &str = "searchwiz_shortcut_input";
 const MENU_SEARCH: usize = 1;
 const MENU_OPEN: usize = 2;
 const MENU_QUIT: usize = 3;
@@ -79,20 +79,20 @@ pub(super) fn launch(launch: &Launch) -> io::Result<Option<Resident>> {
     let Some(instance) = Instance::claim(launch)? else {
         return Ok(None);
     };
-    let path = findwiz::service::state_dir()?.join("shortcut.json");
+    let path = searchwiz::service::state_dir()?.join("shortcut.json");
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
     let (event_tx, event_rx) = mpsc::channel();
     let (change_tx, change_rx) = mpsc::channel();
     let context = Arc::new(Mutex::new(None));
     let thread_context = Arc::clone(&context);
     let thread = thread::Builder::new()
-        .name("findwiz-tray".into())
+        .name("searchwiz-tray".into())
         .spawn(move || {
             run_native(path, ready_tx, event_tx, change_rx, thread_context);
         })?;
     let hwnd = ready_rx
         .recv()
-        .map_err(|_| io::Error::other("The FindWiz notification icon could not start."))??;
+        .map_err(|_| io::Error::other("The SearchWiz notification icon could not start."))??;
     Ok(Some(Resident {
         hwnd,
         thread: Some(thread),
@@ -182,7 +182,7 @@ impl Instance {
             }
             if Instant::now() >= deadline {
                 unsafe { CloseHandle(handle) };
-                return Err(io::Error::other("The running FindWiz did not respond."));
+                return Err(io::Error::other("The running SearchWiz did not respond."));
             }
         }
         unsafe { CloseHandle(handle) };
@@ -351,7 +351,7 @@ fn icon(hwnd: HWND, module: windows_sys::Win32::Foundation::HINSTANCE) -> NOTIFY
         hIcon: handle,
         ..Default::default()
     };
-    for (out, ch) in icon.szTip.iter_mut().zip("FindWiz".encode_utf16()) {
+    for (out, ch) in icon.szTip.iter_mut().zip("SearchWiz".encode_utf16()) {
         *out = ch;
     }
     icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
@@ -440,9 +440,9 @@ impl Native {
                 return;
             }
             AppendMenuW(menu, MF_STRING, MENU_SEARCH, w!("Quick search"));
-            AppendMenuW(menu, MF_STRING, MENU_OPEN, w!("Open FindWiz"));
+            AppendMenuW(menu, MF_STRING, MENU_OPEN, w!("Open SearchWiz"));
             AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit FindWiz"));
+            AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit SearchWiz"));
             let mut cursor = POINT::default();
             GetCursorPos(&mut cursor);
             SetForegroundWindow(self.hwnd);
@@ -549,7 +549,7 @@ unsafe extern "system" fn window_message(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-impl FindWiz {
+impl SearchWiz {
     pub(super) fn resident_logic(&mut self, context: &egui::Context) {
         let Some(resident) = &mut self.tray else {
             return;

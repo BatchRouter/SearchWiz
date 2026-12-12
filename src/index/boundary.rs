@@ -93,56 +93,26 @@ fn mounted_paths() -> Option<HashMap<PathBuf, bool>> {
 fn linux_mounts(data: &[u8]) -> HashMap<PathBuf, bool> {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
+    use wiz_mounts::{decode_mount_field, is_network_linux_mount};
 
     data.split(|byte| *byte == b'\n')
         .filter_map(|line| {
             let mut fields = line.split(|byte| *byte == b' ');
-            let path = PathBuf::from(OsString::from_vec(unescape_mount(fields.nth(4)?)));
+            let path = PathBuf::from(OsString::from_vec(decode_mount_field(fields.nth(4)?)));
             fields.find(|field| *field == b"-")?;
             let filesystem = fields.next()?;
             let source = fields.next()?;
-            let windows_share = matches!(filesystem, b"9p" | b"drvfs")
-                && (source.starts_with(b"//") || source.starts_with(b"\\134\\134"));
-            let fuse_share = filesystem == b"fuse"
-                && [b"sshfs#".as_slice(), b"curlftpfs#", b"davfs#"]
-                    .iter()
-                    .any(|prefix| source.starts_with(prefix));
-            path.is_absolute().then_some((
-                path,
-                network_filesystem(filesystem) || windows_share || fuse_share,
-            ))
+            path.is_absolute()
+                .then(|| (path, is_network_linux_mount(filesystem, source)))
         })
         .collect()
-}
-
-#[cfg(target_os = "linux")]
-fn unescape_mount(mut field: &[u8]) -> Vec<u8> {
-    let mut path = Vec::with_capacity(field.len());
-    while let Some((&byte, rest)) = field.split_first() {
-        match field {
-            [
-                b'\\',
-                a @ b'0'..=b'3',
-                b @ b'0'..=b'7',
-                c @ b'0'..=b'7',
-                remaining @ ..,
-            ] => {
-                path.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
-                field = remaining;
-            }
-            _ => {
-                path.push(byte);
-                field = rest;
-            }
-        }
-    }
-    path
 }
 
 #[cfg(target_os = "macos")]
 fn mounted_paths() -> Option<HashMap<PathBuf, bool>> {
     use std::ffi::{CStr, OsString};
     use std::os::unix::ffi::OsStringExt;
+    use wiz_mounts::is_network_filesystem;
 
     // SAFETY: a null buffer requests a count. MNT_NOWAIT avoids refreshing
     // the cached records over the network.
@@ -169,38 +139,11 @@ fn mounted_paths() -> Option<HashMap<PathBuf, bool>> {
                 let filesystem = unsafe { CStr::from_ptr(mount.f_fstypename.as_ptr()) }.to_bytes();
                 (
                     PathBuf::from(OsString::from_vec(path.to_vec())),
-                    network_filesystem(filesystem) || mount.f_flags & libc::MNT_LOCAL as u32 == 0,
+                    is_network_filesystem(filesystem)
+                        || mount.f_flags & libc::MNT_LOCAL as u32 == 0,
                 )
             })
             .collect(),
-    )
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn network_filesystem(filesystem: &[u8]) -> bool {
-    matches!(
-        filesystem.strip_prefix(b"fuse.").unwrap_or(filesystem),
-        b"nfs"
-            | b"nfs4"
-            | b"cifs"
-            | b"smbfs"
-            | b"smb3"
-            | b"smbnetfs"
-            | b"afpfs"
-            | b"sshfs"
-            | b"davfs"
-            | b"davfs2"
-            | b"webdav"
-            | b"curlftpfs"
-            | b"rclone"
-            | b"s3fs"
-            | b"gcsfuse"
-            | b"ceph"
-            | b"glusterfs"
-            | b"afs"
-            | b"coda"
-            | b"lustre"
-            | b"orangefs"
     )
 }
 
@@ -243,7 +186,7 @@ mod tests {
         let database = tempfile::tempdir().unwrap();
         let mut index = Index::open(&database.path().join("index.sqlite")).unwrap();
         let cancel = AtomicBool::new(false);
-        let original = fixture.path().join("findwiz-boundary-existing-entry.txt");
+        let original = fixture.path().join("searchwiz-boundary-existing-entry.txt");
         std::fs::write(&original, b"fixture").unwrap();
 
         index.rebuild(&[parent.to_owned()], &cancel).unwrap();
@@ -259,7 +202,7 @@ mod tests {
             .rebuild(&[parent.to_owned(), fixture.path().to_owned()], &cancel)
             .unwrap();
         assert!(index.contains_path(&original).unwrap());
-        let added = fixture.path().join("findwiz-boundary-new-entry.txt");
+        let added = fixture.path().join("searchwiz-boundary-new-entry.txt");
         std::fs::write(&added, b"fixture").unwrap();
         assert_eq!(
             index

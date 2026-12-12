@@ -2,31 +2,31 @@
 set -eu
 
 fail() {
-    printf 'FindWiz install: %s\n' "$*" >&2
+    printf 'SearchWiz install: %s\n' "$*" >&2
     exit 1
 }
 
-base=https://github.com/Linkek/FindWiz/releases
+base=https://github.com/BatchRouter/SearchWiz/releases
 source=$base/latest/download
 case "$#" in
     0) ;;
     2)
-        [ "$1" = --version ] || fail 'Usage: sh install.sh [--version v0.1.0]'
+        [ "$1" = --version ] || fail 'Usage: sh install.sh [--version v0.3.0]'
         printf '%s\n' "$2" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' ||
-            fail 'Use a release tag such as v0.1.0.'
+            fail 'Use a release tag such as v0.3.0.'
         source=$base/download/$2
         ;;
-    *) fail 'Usage: sh install.sh [--version v0.1.0]' ;;
+    *) fail 'Usage: sh install.sh [--version v0.3.0]' ;;
 esac
 
 case "$(uname -s):$(uname -m)" in
-    Linux:x86_64) asset=findwiz-linux-x64.tar.gz ;;
-    Darwin:arm64) asset=findwiz-macos-apple-silicon.dmg ;;
+    Linux:x86_64) asset=searchwiz-linux-x64.tar.gz ;;
+    Darwin:arm64) asset=searchwiz-macos-apple-silicon.dmg ;;
     Darwin:x86_64)
         if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
-            asset=findwiz-macos-apple-silicon.dmg
+            asset=searchwiz-macos-apple-silicon.dmg
         else
-            asset=findwiz-macos-intel.dmg
+            asset=searchwiz-macos-intel.dmg
         fi
         ;;
     *) fail 'Supported platforms are Linux x64 and macOS Intel or Apple Silicon.' ;;
@@ -36,19 +36,25 @@ scratch=$(mktemp -d)
 install_work=
 install_lock=
 app=
+legacy_app=
 mounted=
 cleanup() {
     if [ -n "$mounted" ]; then hdiutil detach "$mounted" -quiet || true; fi
     if [ -n "$install_work" ]; then
         if [ -e "$install_work/previous.app" ] && [ ! -e "$app" ]; then
             mv -- "$install_work/previous.app" "$app" ||
-                printf 'Previous FindWiz app retained at %s/previous.app.\n' "$install_work" >&2
+                printf 'Previous SearchWiz app retained at %s/previous.app.\n' "$install_work" >&2
         fi
-        if [ ! -e "$install_work/previous.app" ] || [ -e "$app" ]; then
+        if [ -e "$install_work/previous-findwiz.app" ] && [ ! -e "$legacy_app" ]; then
+            mv -- "$install_work/previous-findwiz.app" "$legacy_app" ||
+                printf 'Previous FindWiz app retained at %s/previous-findwiz.app.\n' "$install_work" >&2
+        fi
+        if { [ ! -e "$install_work/previous.app" ] || [ -e "$app" ]; } &&
+           { [ ! -e "$install_work/previous-findwiz.app" ] || [ -e "$legacy_app" ]; }; then
             rm -rf -- "$install_work"
         fi
     fi
-    if [ -n "$install_lock" ]; then rmdir "$install_lock"; fi
+    if [ -n "$install_lock" ]; then rmdir "$install_lock" || true; fi
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -75,13 +81,29 @@ case "$asset" in
         case "$data" in /*) ;; *) data="$HOME/.local/share" ;; esac
         desktop=io.github.linkek.findwiz
         tar -xzf "$scratch/$asset" -C "$scratch"
-        install -m 755 "$scratch/findwiz" "$scratch/findwiz-cli" "$bin/"
-        # Releases before the fwz shortcut ship only findwiz-cli.
-        if [ -f "$scratch/fwz" ] && [ ! -L "$scratch/fwz" ]; then install -m 755 "$scratch/fwz" "$bin/"; fi
-        install -d "$data/applications" "$data/icons/hicolor/scalable/apps" "$data/doc/findwiz"
+        install -m 755 "$scratch/searchwiz" "$scratch/searchwiz-cli" "$scratch/srw" "$scratch/searchwiz-provider" "$bin/"
+        old_install=no
+        if [ -f "$data/applications/$desktop.desktop" ] &&
+           grep -Fxq 'Name=FindWiz' "$data/applications/$desktop.desktop"; then
+            old_install=yes
+        fi
+        for alias in findwiz findwiz-cli fwz findwiz-provider; do
+            target=$(readlink "$scratch/$alias")
+            if [ ! -e "$bin/$alias" ] && [ ! -L "$bin/$alias" ]; then
+                ln -s "$target" "$bin/$alias"
+            elif [ "$old_install" = yes ] && [ "$alias" != findwiz-provider ] &&
+                 [ -f "$bin/$alias" ] && [ ! -L "$bin/$alias" ]; then
+                # Older FindWiz releases did not install fwz. Keep a different tool at that name.
+                if [ "$alias" = fwz ] && ! LC_ALL=C grep -aFq 'FindWiz searches a local filename index.' "$bin/$alias"; then
+                    continue
+                fi
+                ln -sf "$target" "$bin/$alias"
+            fi
+        done
+        install -d "$data/applications" "$data/icons/hicolor/scalable/apps" "$data/doc/searchwiz"
         install -m 644 "$scratch/share/icons/hicolor/scalable/apps/$desktop.svg" "$data/icons/hicolor/scalable/apps/"
-        install -m 644 "$scratch/LICENSE" "$scratch/THIRD-PARTY-NOTICES.txt" "$scratch/COPYRIGHT-library.html" "$data/doc/findwiz/"
-        executable=$(printf '%s\n' "$bin/findwiz" |
+        install -m 644 "$scratch/LICENSE" "$scratch/NOTICE" "$scratch/THIRD-PARTY-NOTICES.txt" "$scratch/COPYRIGHT-library.html" "$data/doc/searchwiz/"
+        executable=$(printf '%s\n' "$bin/searchwiz" |
             sed 's/\\/\\\\/g; s/["$`]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
         while IFS= read -r line; do
             case "$line" in
@@ -90,44 +112,47 @@ case "$asset" in
             esac
         done < "$scratch/share/applications/$desktop.desktop" > "$scratch/launcher.desktop"
         install -m 644 "$scratch/launcher.desktop" "$data/applications/$desktop.desktop"
-        printf 'FindWiz is available from the application menu or at %s/findwiz.\n' "$bin"
+        printf 'SearchWiz is available from the application menu or at %s/searchwiz.\n' "$bin"
         ;;
     *.dmg)
         mkdir "$scratch/mount"
         hdiutil attach -nobrowse -readonly -mountpoint "$scratch/mount" "$scratch/$asset" >/dev/null
         mounted=$scratch/mount
         applications=$HOME/Applications
-        app=$applications/FindWiz.app
+        app=$applications/SearchWiz.app
+        legacy_app=$applications/FindWiz.app
         install -d "$applications"
         mkdir "$applications/.findwiz-install.lock" || fail "An installation is active in $applications."
-        install_lock=$applications/.findwiz-install.lock
-        if [ -e "$app" ]; then
-            existing_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)
-            [ "$existing_id" = io.github.linkek.findwiz ] || fail "An unrelated application already exists at $app."
+        install_lock=$applications/.searchwiz-install.lock
+        is_wiz_bundle() {
+            [ -d "$1" ] && [ ! -L "$1" ] &&
+                [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = io.github.linkek.findwiz ]
+        }
+        if { [ -e "$app" ] || [ -L "$app" ]; } && ! is_wiz_bundle "$app"; then
+            fail "An unrelated application already exists at $app."
         fi
-        cli=$bin/findwiz-cli
-        cli_target=$app/Contents/MacOS/findwiz-cli
-        if [ -e "$cli" ] || [ -L "$cli" ]; then
-            [ "$(readlink "$cli" || true)" = "$cli_target" ] || fail "An unrelated command already exists at $cli."
-        fi
-        shortcut=$bin/fwz
-        shortcut_target=$app/Contents/MacOS/fwz
-        if [ -e "$shortcut" ] || [ -L "$shortcut" ]; then
-            [ "$(readlink "$shortcut" || true)" = "$shortcut_target" ] || fail "An unrelated command already exists at $shortcut."
-        fi
-        install_work=$(mktemp -d "$applications/.findwiz.XXXXXXXX")
-        ditto "$mounted/FindWiz.app" "$install_work/FindWiz.app"
-        codesign --verify --deep --strict "$install_work/FindWiz.app"
+        for command in searchwiz-cli srw; do
+            target=$app/Contents/MacOS/$command
+            if [ -e "$bin/$command" ] || [ -L "$bin/$command" ]; then
+                [ "$(readlink "$bin/$command" || true)" = "$target" ] ||
+                    fail "An unrelated command already exists at $bin/$command."
+            fi
+        done
+        install_work=$(mktemp -d "$applications/.searchwiz.XXXXXXXX")
+        ditto "$mounted/SearchWiz.app" "$install_work/SearchWiz.app"
+        codesign --verify --deep --strict "$install_work/SearchWiz.app"
         if [ -e "$app" ]; then mv -- "$app" "$install_work/previous.app"; fi
-        mv -- "$install_work/FindWiz.app" "$app" || fail "Could not move FindWiz into $applications."
-        if [ ! -L "$cli" ]; then ln -s "$cli_target" "$cli"; fi
-        # Releases before the fwz shortcut ship only findwiz-cli.
-        if [ -x "$shortcut_target" ] && [ ! -L "$shortcut" ]; then ln -s "$shortcut_target" "$shortcut"; fi
-        printf 'FindWiz is available at %s.\n' "$app"
+        mv -- "$install_work/SearchWiz.app" "$app" || fail "Could not move SearchWiz into $applications."
+        if is_wiz_bundle "$legacy_app"; then
+            mv -- "$legacy_app" "$install_work/previous-findwiz.app"
+            ln -s "$app" "$legacy_app"
+        fi
+        for command in searchwiz-cli srw findwiz-cli fwz; do
+            if [ ! -e "$bin/$command" ] && [ ! -L "$bin/$command" ]; then
+                ln -s "$app/Contents/MacOS/$command" "$bin/$command"
+            fi
+        done
+        printf 'SearchWiz is available at %s.\n' "$app"
         ;;
 esac
-if [ -e "$bin/fwz" ]; then
-    printf '%s\n' 'Run "$HOME/.local/bin/fwz" --help (or findwiz-cli), or add "$HOME/.local/bin" to PATH.'
-else
-    printf '%s\n' 'Run "$HOME/.local/bin/findwiz-cli" --help, or add "$HOME/.local/bin" to PATH.'
-fi
+printf '%s\n' 'Run "$HOME/.local/bin/srw" --help (or searchwiz-cli), or add "$HOME/.local/bin" to PATH.'
