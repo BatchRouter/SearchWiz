@@ -2,7 +2,9 @@ use std::ffi::{CStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use super::{DriveKind, DriveRoot, network_filesystem};
+use wiz_mounts::is_network_filesystem;
+
+use super::{DriveKind, DriveRoot};
 
 pub(super) fn discover_roots() -> Vec<DriveRoot> {
     let mut roots = vec![DriveRoot::filesystem_root()];
@@ -61,7 +63,7 @@ fn mount_root(path: PathBuf, filesystem: &[u8], flags: u32) -> Option<DriveRoot>
     {
         return None;
     }
-    let kind = if network_filesystem(filesystem) || flags & libc::MNT_LOCAL as u32 == 0 {
+    let kind = if is_network_filesystem(filesystem) || flags & libc::MNT_LOCAL as u32 == 0 {
         DriveKind::Network
     } else {
         DriveKind::Local

@@ -113,34 +113,6 @@ pub fn same_root(left: &Path, right: &Path) -> bool {
     equal
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn network_filesystem(filesystem: &[u8]) -> bool {
-    matches!(
-        filesystem.strip_prefix(b"fuse.").unwrap_or(filesystem),
-        b"nfs"
-            | b"nfs4"
-            | b"cifs"
-            | b"smbfs"
-            | b"smb3"
-            | b"smbnetfs"
-            | b"afpfs"
-            | b"sshfs"
-            | b"davfs"
-            | b"davfs2"
-            | b"webdav"
-            | b"curlftpfs"
-            | b"rclone"
-            | b"s3fs"
-            | b"gcsfuse"
-            | b"ceph"
-            | b"glusterfs"
-            | b"afs"
-            | b"coda"
-            | b"lustre"
-            | b"orangefs"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

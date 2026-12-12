@@ -93,6 +93,10 @@ case "$asset" in
                 ln -s "$target" "$bin/$alias"
             elif [ "$old_install" = yes ] && [ "$alias" != findwiz-provider ] &&
                  [ -f "$bin/$alias" ] && [ ! -L "$bin/$alias" ]; then
+                # Older FindWiz releases did not install fwz. Keep a different tool at that name.
+                if [ "$alias" = fwz ] && ! LC_ALL=C grep -aFq 'FindWiz searches a local filename index.' "$bin/$alias"; then
+                    continue
+                fi
                 ln -sf "$target" "$bin/$alias"
             fi
         done
@@ -118,18 +122,14 @@ case "$asset" in
         app=$applications/SearchWiz.app
         legacy_app=$applications/FindWiz.app
         install -d "$applications"
-        mkdir "$applications/.searchwiz-install.lock" || fail "An installation is active in $applications."
+        mkdir "$applications/.findwiz-install.lock" || fail "An installation is active in $applications."
         install_lock=$applications/.searchwiz-install.lock
-        require_owned_bundle() {
-            if [ -e "$1" ] || [ -L "$1" ]; then
-                [ ! -L "$1" ] || fail "An unrelated application already exists at $1."
-                existing_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)
-                [ "$existing_id" = io.github.linkek.findwiz ] || fail "An unrelated application already exists at $1."
-            fi
+        is_wiz_bundle() {
+            [ -d "$1" ] && [ ! -L "$1" ] &&
+                [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = io.github.linkek.findwiz ]
         }
-        require_owned_bundle "$app"
-        if [ "$(readlink "$legacy_app" || true)" != "$app" ]; then
-            require_owned_bundle "$legacy_app"
+        if { [ -e "$app" ] || [ -L "$app" ]; } && ! is_wiz_bundle "$app"; then
+            fail "An unrelated application already exists at $app."
         fi
         for command in searchwiz-cli srw; do
             target=$app/Contents/MacOS/$command
@@ -143,7 +143,7 @@ case "$asset" in
         codesign --verify --deep --strict "$install_work/SearchWiz.app"
         if [ -e "$app" ]; then mv -- "$app" "$install_work/previous.app"; fi
         mv -- "$install_work/SearchWiz.app" "$app" || fail "Could not move SearchWiz into $applications."
-        if [ -d "$legacy_app" ] && [ ! -L "$legacy_app" ]; then
+        if is_wiz_bundle "$legacy_app"; then
             mv -- "$legacy_app" "$install_work/previous-findwiz.app"
             ln -s "$app" "$legacy_app"
         fi

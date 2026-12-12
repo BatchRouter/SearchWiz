@@ -14,7 +14,7 @@ if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $digest) {
 }
 
 $process = Start-Process -FilePath $installer -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$($directory.FullName)`""
+    '/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=`"$($directory.FullName)`""
 ) -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $compiler -PathType Leaf)) {
     throw "Inno Setup compiler installation failed with status $($process.ExitCode)."

@@ -35,7 +35,7 @@ python3 "$repo/packaging/test-cli.py" "$app/Contents/MacOS/srw" "$version"
 
 mkdir "$stage/home"
 startup() {
-    env -u SEARCHWIZ_STATE_DIR HOME="$stage/home" CFFIXED_USER_HOME="$stage/home" \
+    env -u SEARCHWIZ_STATE_DIR -u FINDWIZ_STATE_DIR HOME="$stage/home" CFFIXED_USER_HOME="$stage/home" \
         "$app/Contents/MacOS/searchwiz-cli" --json startup "$1"
 }
 agent="$stage/home/Library/LaunchAgents/io.github.linkek.findwiz.plist"
