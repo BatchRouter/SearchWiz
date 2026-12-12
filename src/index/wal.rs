@@ -25,12 +25,22 @@ pub(super) fn oversized(wal: &Path) -> bool {
 /// SQLite to recycle it only when the file is large. An active search may
 /// pin an older snapshot, in which case a later writer will try again.
 pub(super) fn reclaim(db: &Connection, wal: &Path) {
-    if oversized(wal) && db.busy_timeout(Duration::ZERO).is_ok() {
-        let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-            row.get::<_, i64>(0)
-        });
-        let _ = db.busy_timeout(WRITER_TIMEOUT);
+    if oversized(wal) {
+        checkpoint(db);
     }
+}
+
+pub(super) fn checkpoint(db: &Connection) -> bool {
+    if db.busy_timeout(Duration::ZERO).is_err() {
+        return false;
+    }
+    let completed = db
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .is_ok_and(|busy| busy == 0);
+    let restored = db.busy_timeout(WRITER_TIMEOUT).is_ok();
+    completed && restored
 }
 
 // Keep one bit per existing rowid. Allocating blocks on demand also handles

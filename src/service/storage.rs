@@ -10,7 +10,8 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Settings, StoredSettings, db_path_for, load_stored_settings, write_atomic, write_settings_file,
+    ServiceError, Settings, StoredSettings, db_path_for, load_stored_settings, lock_writer,
+    write_atomic, write_settings_file,
 };
 use crate::index::Index;
 use crate::index::boundary::Mounts;
@@ -20,6 +21,14 @@ const SIDECARS: &[&str] = &["-wal", "-shm", "-journal"];
 const RETAINED_COPY: &str = "retained-index.json";
 const STORE_ID: &str = "store-id";
 
+/// Reclaim space in the current index while keeping the profile and location.
+pub fn compact_configured_index(dir: &Path) -> Result<(), ServiceError> {
+    let _writer = lock_writer(dir)?;
+    let path = existing_database_path(dir, &load_stored_settings(dir)?)?;
+    Index::open_existing(&path)?.compact_in_place(Arc::new(AtomicBool::new(false)))?;
+    Ok(())
+}
+
 /// Writers may initialize the default store but must never recreate a missing
 /// custom store. An unavailable mount can otherwise look like an empty folder.
 pub(super) fn existing_database_path(dir: &Path, stored: &StoredSettings) -> io::Result<PathBuf> {
@@ -27,7 +36,7 @@ pub(super) fn existing_database_path(dir: &Path, stored: &StoredSettings) -> io:
         if stored.settings.index_directory.is_some() && error.kind() == io::ErrorKind::NotFound {
             return io::Error::new(
                 error.kind(),
-                format!("{error}. Reconnect the drive containing the original FindWiz index."),
+                format!("{error}. Reconnect the drive containing the original SearchWiz index."),
             );
         }
         error
@@ -182,7 +191,7 @@ fn validate_store(database: &Path, stored: &StoredSettings) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "The configured index storage does not match this FindWiz profile: {}. Reconnect the drive containing the original FindWiz index.",
+                "The configured index storage does not match this SearchWiz profile: {}. Reconnect the drive containing the original SearchWiz index.",
                 database.display()
             ),
         ));
@@ -202,7 +211,7 @@ fn read_store_id(path: &Path) -> io::Result<String> {
     if !metadata.is_file() || is_link(&metadata) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Invalid FindWiz store marker",
+            "Invalid SearchWiz store marker",
         ));
     }
     let mut contents = String::new();
@@ -213,7 +222,7 @@ fn read_store_id(path: &Path) -> io::Result<String> {
     if !valid_store_id(token) || contents.len() > 34 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Invalid FindWiz store marker",
+            "Invalid SearchWiz store marker",
         ));
     }
     Ok(token.to_owned())

@@ -243,7 +243,7 @@ mod tests {
         let database = tempfile::tempdir().unwrap();
         let mut index = Index::open(&database.path().join("index.sqlite")).unwrap();
         let cancel = AtomicBool::new(false);
-        let original = fixture.path().join("findwiz-boundary-existing-entry.txt");
+        let original = fixture.path().join("searchwiz-boundary-existing-entry.txt");
         std::fs::write(&original, b"fixture").unwrap();
 
         index.rebuild(&[parent.to_owned()], &cancel).unwrap();
@@ -259,7 +259,7 @@ mod tests {
             .rebuild(&[parent.to_owned(), fixture.path().to_owned()], &cancel)
             .unwrap();
         assert!(index.contains_path(&original).unwrap());
-        let added = fixture.path().join("findwiz-boundary-new-entry.txt");
+        let added = fixture.path().join("searchwiz-boundary-new-entry.txt");
         std::fs::write(&added, b"fixture").unwrap();
         assert_eq!(
             index
