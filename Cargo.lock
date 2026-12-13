@@ -2727,7 +2727,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "searchwiz"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-io",
  "async-lock",
@@ -3999,12 +3999,12 @@ dependencies = [
 [[package]]
 name = "wiz-mounts"
 version = "0.1.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=e28436fcc2e226fb1561e2c6e492fb004a4aa8f3#e28436fcc2e226fb1561e2c6e492fb004a4aa8f3"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=2071864183df764f80cb81b3ecacfc5a7546428d#2071864183df764f80cb81b3ecacfc5a7546428d"
 
 [[package]]
 name = "wiz-ui"
 version = "0.1.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=e28436fcc2e226fb1561e2c6e492fb004a4aa8f3#e28436fcc2e226fb1561e2c6e492fb004a4aa8f3"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=2071864183df764f80cb81b3ecacfc5a7546428d#2071864183df764f80cb81b3ecacfc5a7546428d"
 dependencies = [
  "egui",
 ]
