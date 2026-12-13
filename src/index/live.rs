@@ -43,7 +43,7 @@ impl Index {
     ) -> Result<RebuildReport, IndexError> {
         check_cancel(cancel)?;
         let (roots, mut configured) = normalized_roots(roots, cancel)?;
-        configured.ignore(&self.excluded);
+        configured.ignore(&self.excluded, &self.rules);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

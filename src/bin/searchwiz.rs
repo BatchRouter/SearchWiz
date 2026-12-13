@@ -173,6 +173,10 @@ fn matches_drive(root: &Path, drive: &DriveRoot) -> bool {
 struct Preferences {
     nav: wiz_ui::settings::SettingsState,
     sources: SourceSelection,
+    ignore: searchwiz::index::ignore::IgnoreSettings,
+    ignore_path: String,
+    ignore_pattern: String,
+    ignore_error: Option<String>,
     index_directory: Option<PathBuf>,
     #[cfg(windows)]
     windows_search: std::collections::HashMap<PathBuf, Result<bool, String>>,
@@ -466,6 +470,13 @@ impl SearchWiz {
                                 sources.add(path, self.drives.as_deref().unwrap_or_default());
                             }
                             FolderPicker::IndexStorage => self.set_index_directory(Some(path)),
+                            FolderPicker::Ignore => {
+                                if let Some(preferences) = &mut self.preferences
+                                    && !preferences.ignore.paths.contains(&path)
+                                {
+                                    preferences.ignore.paths.push(path);
+                                }
+                            }
                         }
                     }
                 }
@@ -706,6 +717,10 @@ impl SearchWiz {
         if self.preferences.is_none() && !self.picker_open {
             self.preferences = Some(Preferences {
                 nav: Default::default(),
+                ignore: self.settings.ignore.clone(),
+                ignore_path: String::new(),
+                ignore_pattern: String::new(),
+                ignore_error: None,
                 sources: SourceSelection {
                     roots: self.settings.roots.clone(),
                     ..Default::default()

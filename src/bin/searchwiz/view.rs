@@ -299,6 +299,7 @@ impl SearchWiz {
                     self.save_settings(Settings {
                         roots: self.onboarding.roots.clone(),
                         index_directory: self.onboarding_index_directory.clone(),
+                        ignore: self.settings.ignore.clone(),
                     });
                 }
             });
@@ -615,13 +616,16 @@ impl SearchWiz {
         let roots = &prefs.sources.roots;
         let sources_changed = self.settings.roots != *roots;
         let storage_changed = self.settings.index_directory != prefs.index_directory;
-        let label = match (sources_changed, storage_changed) {
-            (true, true) => "Save changes",
-            (false, true) => "Save storage",
-            (true, false) if roots.is_empty() => "Clear index",
-            _ => "Save sources",
+        let ignore_changed = self.settings.ignore != prefs.ignore;
+        let label = match (sources_changed, storage_changed, ignore_changed) {
+            (true, false, false) if roots.is_empty() => "Clear index",
+            (true, false, false) => "Save sources",
+            (false, true, false) => "Save storage",
+            (false, false, true) => "Save ignore list",
+            _ => "Save changes",
         };
-        if !(sources_changed || storage_changed) && !self.settings_pending {
+        let changed = sources_changed || storage_changed || ignore_changed;
+        if !changed && !self.settings_pending {
             ui.label(
                 RichText::new("Changes to the shortcut and startup apply right away.")
                     .small()
@@ -629,10 +633,7 @@ impl SearchWiz {
             );
         } else if ui
             .add_enabled(
-                (sources_changed || storage_changed)
-                    && !self.settings_pending
-                    && !self.picker_open
-                    && self.directory.is_some(),
+                changed && !self.settings_pending && !self.picker_open && self.directory.is_some(),
                 primary(label),
             )
             .clicked()
@@ -640,6 +641,7 @@ impl SearchWiz {
             action = Some(SettingsAction::Save(Settings {
                 roots: roots.clone(),
                 index_directory: prefs.index_directory.clone(),
+                ignore: prefs.ignore.clone(),
             }));
         }
         action
@@ -690,6 +692,10 @@ impl SearchWiz {
                     );
                 }
             }
+            "ignore" => {
+                self.ignore_page(ui);
+                action = None;
+            }
             "storage" => {
                 let draft = self.preferences.as_ref()?.index_directory.clone();
                 action = settings_card(
@@ -720,6 +726,176 @@ impl SearchWiz {
         }
         action
     }
+    fn ignore_page(&mut self, ui: &mut Ui) {
+        use searchwiz::index::ignore::{self, PATTERN_EXAMPLES};
+        use wiz_ui::settings::settings_card;
+        let picker_open = self.picker_open;
+        let mut pick = false;
+        let Some(prefs) = self.preferences.as_mut() else {
+            return;
+        };
+        settings_card(
+            ui,
+            "Built-in rules",
+            Some("Operating system folders, caches and temporary files that people rarely search."),
+            |ui| {
+                ui.checkbox(
+                    &mut prefs.ignore.use_defaults,
+                    "Skip system folders and caches",
+                );
+                let rules = ignore::default_rules();
+                egui::CollapsingHeader::new(format!("Show the {} built-in rules", rules.len()))
+                    .id_salt("searchwiz_default_ignores")
+                    .show(ui, |ui| {
+                        for rule in rules {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(rule.rule.label()).monospace().small());
+                                ui.label(RichText::new(rule.reason).small().color(MUTED));
+                            });
+                        }
+                    });
+            },
+        );
+        settings_card(
+            ui,
+            "Folders to skip",
+            Some(
+                "Everything inside these folders stays out of the index. A search source you added is always indexed.",
+            ),
+            |ui| {
+                let mut remove = None;
+                for (index, path) in prefs.ignore.paths.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Remove").clicked() {
+                            remove = Some(index);
+                        }
+                        ui.add(egui::Label::new(path.display().to_string()).truncate());
+                    });
+                }
+                if let Some(index) = remove {
+                    prefs.ignore.paths.remove(index);
+                }
+                ui.horizontal(|ui| {
+                    let hint = if cfg!(windows) {
+                        r"D:\Builds"
+                    } else {
+                        "/srv/builds"
+                    };
+                    let field = wiz_ui::text_edit(ui, &mut prefs.ignore_path)
+                        .hint_text(hint)
+                        .desired_width((ui.available_width() - 170.0).max(120.0))
+                        .show(ui)
+                        .response;
+                    let submitted =
+                        field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                    let text = prefs.ignore_path.trim().to_owned();
+                    if (ui
+                        .add_enabled(!text.is_empty(), egui::Button::new("Add"))
+                        .clicked()
+                        || submitted)
+                        && !text.is_empty()
+                    {
+                        let path = PathBuf::from(&text);
+                        if !path.is_absolute() {
+                            prefs.ignore_error = Some("Enter a full folder path.".into());
+                        } else {
+                            if !prefs.ignore.paths.contains(&path) {
+                                prefs.ignore.paths.push(path);
+                            }
+                            prefs.ignore_path.clear();
+                            prefs.ignore_error = None;
+                        }
+                    }
+                    pick = ui
+                        .add_enabled(!picker_open, egui::Button::new("Browse…"))
+                        .clicked();
+                });
+            },
+        );
+        settings_card(
+            ui,
+            "Patterns to skip",
+            Some(
+                "Regular expressions matched against each full path, ignoring case. A matching folder is skipped with its contents.",
+            ),
+            |ui| {
+                let mut remove = None;
+                for (index, pattern) in prefs.ignore.patterns.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Remove").clicked() {
+                            remove = Some(index);
+                        }
+                        ui.label(RichText::new(pattern).monospace());
+                    });
+                }
+                if let Some(index) = remove {
+                    prefs.ignore.patterns.remove(index);
+                }
+                ui.horizontal(|ui| {
+                    let field = wiz_ui::text_edit(ui, &mut prefs.ignore_pattern)
+                        .font(egui::TextStyle::Monospace)
+                        .hint_text(PATTERN_EXAMPLES[0].0)
+                        .desired_width((ui.available_width() - 70.0).max(120.0))
+                        .show(ui)
+                        .response;
+                    let submitted =
+                        field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                    let text = prefs.ignore_pattern.trim().to_owned();
+                    if (ui
+                        .add_enabled(!text.is_empty(), egui::Button::new("Add"))
+                        .clicked()
+                        || submitted)
+                        && !text.is_empty()
+                    {
+                        match ignore::validate_pattern(&text) {
+                            Ok(()) => {
+                                if !prefs.ignore.patterns.contains(&text) {
+                                    prefs.ignore.patterns.push(text);
+                                }
+                                prefs.ignore_pattern.clear();
+                                prefs.ignore_error = None;
+                            }
+                            Err(error) => prefs.ignore_error = Some(error),
+                        }
+                    }
+                });
+                ui.label(
+                    RichText::new("Examples. Click one to use it.")
+                        .small()
+                        .color(MUTED),
+                );
+                for (example, meaning) in PATTERN_EXAMPLES {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(example).monospace().small())
+                                    .frame(false),
+                            )
+                            .on_hover_text("Put this example in the field")
+                            .clicked()
+                        {
+                            prefs.ignore_pattern = example.to_owned();
+                        }
+                        ui.label(RichText::new(meaning).small().color(MUTED));
+                    });
+                }
+            },
+        );
+        if let Some(error) = &prefs.ignore_error {
+            ui.colored_label(AMBER, error);
+        }
+        ui.label(
+            RichText::new(
+                "Saving the ignore list rescans your sources and removes newly skipped entries.",
+            )
+            .small()
+            .color(MUTED),
+        );
+        if pick {
+            self.pick_folder(FolderPicker::Ignore, None);
+        }
+    }
+
     fn apply_source_action(&mut self, action: SourceAction) {
         match action {
             SourceAction::PickFolder => self.pick_folder(FolderPicker::Source, None),
@@ -1241,7 +1417,7 @@ fn count(value: u64) -> String {
 
 /// Settings pages, in sidebar order. Keywords let the sidebar search find
 /// settings by the words people use for them.
-const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 3] = [
+const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 4] = [
     wiz_ui::settings::SettingsPage {
         id: "sources",
         title: "Search sources",
@@ -1253,6 +1429,20 @@ const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 3] = [
             "windows search",
             "add",
             "remove",
+        ],
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "ignore",
+        title: "Ignore list",
+        keywords: &[
+            "exclude",
+            "skip",
+            "hide",
+            "pattern",
+            "regex",
+            "system folders",
+            "caches",
+            "node_modules",
         ],
     },
     wiz_ui::settings::SettingsPage {

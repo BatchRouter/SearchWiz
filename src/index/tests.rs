@@ -661,3 +661,48 @@ fn benchmark_persistent_search_and_file_deltas() {
         samples[7], samples[14]
     );
 }
+
+#[test]
+fn ignore_rules_skip_folders_and_patterns_in_scans_and_updates() {
+    let (_temp, base) = fixture();
+    let root = base.join("scan");
+    let skipped = root.join("cache");
+    let modules = root.join("app").join("node_modules");
+    fs::create_dir_all(&skipped).unwrap();
+    fs::create_dir_all(&modules).unwrap();
+    file(skipped.join("hidden-in-cache.txt"));
+    file(modules.join("hidden-module.js"));
+    file(root.join("app").join("kept-source.js"));
+    file(root.join("kept-notes.txt"));
+    file(root.join("draft.tmp"));
+    let mut index = Index::open(&base.join("index.sqlite")).unwrap();
+    index.set_ignore_rules(
+        ignore::IgnoreRules::new(&ignore::IgnoreSettings {
+            use_defaults: false,
+            paths: vec![skipped.clone()],
+            patterns: vec![r"node_modules$".into(), r"\.tmp$".into()],
+        })
+        .unwrap(),
+    );
+    let cancel = AtomicBool::new(false);
+    let report = index.rebuild(std::slice::from_ref(&root), &cancel).unwrap();
+    // scan/app, app/kept-source.js and kept-notes.txt.
+    assert_eq!(report.entries, 3);
+    assert!(index.search("hidden", 10).unwrap().is_empty());
+    assert!(index.search("draft", 10).unwrap().is_empty());
+    assert_eq!(index.search("kept", 10).unwrap().len(), 2);
+
+    file(skipped.join("new-in-cache.txt"));
+    file(root.join("another.tmp"));
+    file(root.join("kept-new.txt"));
+    let changed = [
+        skipped.join("new-in-cache.txt"),
+        root.join("another.tmp"),
+        root.join("kept-new.txt"),
+    ];
+    assert_eq!(
+        index.apply_file_changes(&changed, &cancel).unwrap(),
+        FileChanges::Applied { changed: 1 }
+    );
+    assert_eq!(index.search("kept", 10).unwrap().len(), 3);
+}

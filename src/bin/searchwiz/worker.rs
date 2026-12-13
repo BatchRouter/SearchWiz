@@ -39,6 +39,7 @@ pub(super) enum Event {
 pub(super) enum FolderPicker {
     Source,
     IndexStorage,
+    Ignore,
 }
 
 pub(super) struct Overview {
@@ -282,6 +283,7 @@ impl Workers {
             let title = match picker {
                 FolderPicker::Source => "Choose a folder to search",
                 FolderPicker::IndexStorage => "Choose a local folder for the SearchWiz index",
+                FolderPicker::Ignore => "Choose a folder SearchWiz should skip",
             };
             let mut dialog = rfd::FileDialog::new().set_title(title);
             let initial = initial
@@ -549,6 +551,7 @@ mod tests {
         let settings = Settings {
             roots: vec![root],
             index_directory: Some(storage),
+            ..Settings::default()
         };
         service::save_settings(&directory, &settings).unwrap();
         let database = service::checked_db_path_for(&directory, &settings).unwrap();

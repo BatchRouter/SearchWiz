@@ -62,6 +62,13 @@ pub struct Settings {
         skip_serializing_if = "Option::is_none"
     )]
     pub index_directory: Option<PathBuf>,
+    /// Folders and patterns the index skips.
+    #[serde(default, skip_serializing_if = "is_default_ignore")]
+    pub ignore: crate::index::ignore::IgnoreSettings,
+}
+
+fn is_default_ignore(ignore: &crate::index::ignore::IgnoreSettings) -> bool {
+    *ignore == crate::index::ignore::IgnoreSettings::default()
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -218,6 +225,9 @@ fn open_configured_index(dir: &Path, expected: Option<&Settings>) -> Result<Inde
     let path = storage::existing_database_path(dir, &stored)?;
     let managed = path.parent().expect("index path has a parent");
     let mut index = Index::open(&path)?;
+    index.set_ignore_rules(crate::index::ignore::IgnoreRules::new(
+        &stored.settings.ignore,
+    )?);
     index.exclude_directory(dir)?;
     if stored.settings.index_directory.is_some() {
         index.exclude_directory(managed)?;
