@@ -6,6 +6,7 @@ use std::path::Path;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::path::PathBuf;
 
+#[derive(Clone)]
 pub(crate) struct Mounts {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     paths: Option<HashMap<PathBuf, bool>>,

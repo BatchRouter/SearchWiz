@@ -45,6 +45,7 @@ serde_json = "1"
 tempfile = "3"
 fs2 = "0.4"
 notify = "8"
+regex = { version = "1.11", default-features = false, features = ["std", "perf", "unicode"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "f97e36dfa5a0b4d359bee596302c004871df443f" }
