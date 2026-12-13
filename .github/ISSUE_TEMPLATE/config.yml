@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/BatchRouter/SearchWiz/security/advisories/new
+    about: Please report security problems privately.
+  - name: Wiz suite downloads and installers
+    url: https://batchrouter.github.io/StartWiz/
+    about: Install any of the Wiz tools.
