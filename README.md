@@ -161,7 +161,7 @@ Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification a
 
 In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
 
-Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Choose the cogwheel in quick search to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 
