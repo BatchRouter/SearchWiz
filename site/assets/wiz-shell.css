@@ -1,0 +1,322 @@
+/* Shared Wiz navigation. Source: BatchRouter/CoreWiz/presentation/wiz-shell.css. */
+@font-face {
+  font-family: "Wiz Inter";
+  src: url("./wiz-inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --wiz-font: "Wiz Inter", Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --wiz-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --wiz-width: 76rem;
+  --wiz-gutter: clamp(1.125rem, 3.8vw, 3.5rem);
+}
+
+.wiz-chrome[data-wiz-product="corewiz"] {
+  --wiz-chrome-bg: #111821;
+  --wiz-chrome-raised: #192532;
+  --wiz-chrome-line: #344658;
+  --wiz-chrome-muted: #b6c8d9;
+  --wiz-chrome-accent: #82c9ff;
+}
+
+.wiz-chrome[data-wiz-product="startwiz"] {
+  --wiz-chrome-bg: #171916;
+  --wiz-chrome-raised: #242720;
+  --wiz-chrome-line: #494637;
+  --wiz-chrome-muted: #cecbb8;
+  --wiz-chrome-accent: #f7d56f;
+}
+
+.wiz-chrome[data-wiz-product="spacewiz"] {
+  --wiz-chrome-bg: #101818;
+  --wiz-chrome-raised: #172121;
+  --wiz-chrome-line: #2a3b35;
+  --wiz-chrome-muted: #a4b8af;
+  --wiz-chrome-accent: #78e7bb;
+}
+
+.wiz-chrome[data-wiz-product="searchwiz"] {
+  --wiz-chrome-bg: #11151c;
+  --wiz-chrome-raised: #171c25;
+  --wiz-chrome-line: #2d3643;
+  --wiz-chrome-muted: #acbbca;
+  --wiz-chrome-accent: #6fe2bd;
+}
+
+.wiz-chrome[data-wiz-product="copywiz"] {
+  --wiz-chrome-bg: #17130e;
+  --wiz-chrome-raised: #201a12;
+  --wiz-chrome-line: #3d3224;
+  --wiz-chrome-muted: #d2c3ad;
+  --wiz-chrome-accent: #ffc46b;
+}
+
+.wiz-chrome[data-wiz-product="zipwiz"] {
+  --wiz-chrome-bg: #0e1a20;
+  --wiz-chrome-raised: #13252a;
+  --wiz-chrome-line: #2e5056;
+  --wiz-chrome-muted: #b3cfd0;
+  --wiz-chrome-accent: #57dcca;
+}
+
+.wiz-chrome[data-wiz-product="mcpwiz"] {
+  --wiz-chrome-bg: #0c1421;
+  --wiz-chrome-raised: #111c2c;
+  --wiz-chrome-line: #334968;
+  --wiz-chrome-muted: #adbed7;
+  --wiz-chrome-accent: #8ab8ff;
+}
+
+.wiz-chrome {
+  --wiz-chrome-text: #f1f5f7;
+  --wiz-chrome-ink: #101818;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  background: var(--wiz-chrome-bg);
+  color: var(--wiz-chrome-text);
+  font: 1rem/1.5 var(--wiz-font);
+  letter-spacing: normal;
+  text-align: start;
+  color-scheme: dark;
+}
+
+.wiz-chrome *,
+.wiz-chrome *::before,
+.wiz-chrome *::after {
+  box-sizing: inherit;
+}
+
+.wiz-chrome .wiz-frame {
+  width: 100%;
+  max-width: var(--wiz-width);
+  margin-inline: auto;
+  padding-inline: var(--wiz-gutter);
+}
+
+.wiz-chrome a {
+  color: inherit;
+  text-underline-offset: .22em;
+}
+
+.wiz-chrome a:focus-visible {
+  outline: 2px solid var(--wiz-chrome-accent);
+  outline-offset: 3px;
+}
+
+.wiz-chrome .wiz-skip {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: .625rem;
+  inset-inline-start: var(--wiz-gutter);
+  padding: .65rem .875rem;
+  border-radius: .375rem;
+  background: var(--wiz-chrome-accent);
+  color: var(--wiz-chrome-ink);
+  font-weight: 720;
+}
+
+.wiz-chrome .wiz-skip:not(:focus) {
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wiz-header {
+  border-block-end: 1px solid var(--wiz-chrome-line);
+}
+
+.wiz-chrome .wiz-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.125rem 2rem;
+  min-height: 4.5rem;
+  padding-block: .625rem;
+}
+
+.wiz-chrome .wiz-brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: .625rem;
+  min-height: 2.75rem;
+  border-radius: .375rem;
+  font-size: 1.125rem;
+  font-weight: 740;
+  letter-spacing: -.025em;
+  text-decoration: none;
+}
+
+.wiz-chrome .wiz-brand img {
+  display: block;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  object-fit: contain;
+}
+
+.wiz-chrome .wiz-nav-links {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .375rem;
+}
+
+.wiz-chrome .wiz-nav-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding-inline: .75rem;
+  border-radius: .4375rem;
+  color: var(--wiz-chrome-muted);
+  font-size: .9375rem;
+  font-weight: 640;
+  text-decoration: none;
+}
+
+.wiz-chrome .wiz-nav-links a:hover,
+.wiz-chrome .wiz-brand:hover {
+  color: var(--wiz-chrome-accent);
+  text-decoration: underline;
+}
+
+.wiz-chrome .wiz-nav-links .wiz-action {
+  min-height: 2.5rem;
+  margin-inline-start: .375rem;
+  padding-inline: .95rem;
+  background: var(--wiz-chrome-accent);
+  color: var(--wiz-chrome-ink);
+  font-weight: 740;
+}
+
+.wiz-chrome .wiz-nav-links .wiz-action:hover {
+  color: var(--wiz-chrome-ink);
+}
+
+.wiz-footer {
+  border-block-start: 1px solid var(--wiz-chrome-line);
+  background: var(--wiz-chrome-raised);
+}
+
+.wiz-chrome .wiz-footer-inner {
+  display: grid;
+  gap: 1.75rem 2.5rem;
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr);
+  padding-block: clamp(1.5rem, 4vw, 3rem);
+}
+
+.wiz-chrome .wiz-footer-identity {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: .125rem;
+}
+
+.wiz-chrome .wiz-footer-identity p {
+  margin: 0;
+  color: var(--wiz-chrome-muted);
+  font-size: .9375rem;
+}
+
+.wiz-chrome .wiz-footer-home {
+  font-size: 1.125rem;
+  font-weight: 740;
+  letter-spacing: -.025em;
+  text-decoration: none;
+}
+
+.wiz-chrome .wiz-footer-home:hover,
+.wiz-chrome .wiz-footer-list a:hover,
+.wiz-chrome .wiz-footer-identity p a:hover {
+  color: var(--wiz-chrome-accent);
+  text-decoration: underline;
+}
+
+.wiz-chrome .wiz-footer-nav {
+  display: grid;
+  min-width: 0;
+  gap: .75rem;
+}
+
+.wiz-chrome .wiz-footer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wiz-chrome .wiz-footer-list li {
+  margin: 0;
+  padding: 0;
+}
+
+.wiz-chrome .wiz-footer-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  border-radius: .25rem;
+  font-size: .9375rem;
+  font-weight: 620;
+  text-decoration: none;
+}
+
+.wiz-chrome .wiz-project-links .wiz-footer-list {
+  padding-block-start: .75rem;
+  border-block-start: 1px solid var(--wiz-chrome-line);
+  color: var(--wiz-chrome-muted);
+}
+
+@media (max-width: 40rem) {
+  .wiz-chrome .wiz-nav {
+    display: grid;
+    justify-content: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
+  }
+
+  .wiz-chrome .wiz-brand {
+    justify-self: start;
+  }
+
+  .wiz-chrome .wiz-nav-links {
+    justify-content: space-between;
+    gap: .125rem .25rem;
+    padding-block-start: .375rem;
+    border-block-start: 1px solid var(--wiz-chrome-line);
+  }
+
+  .wiz-chrome .wiz-nav-links a {
+    padding-inline: .125rem;
+  }
+
+  .wiz-chrome .wiz-nav-links .wiz-action {
+    margin-inline-start: 0;
+    padding-inline: .625rem;
+  }
+
+  .wiz-chrome .wiz-footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.125rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .wiz-chrome .wiz-nav-links .wiz-action,
+  .wiz-chrome .wiz-skip:focus {
+    border: 1px solid ButtonText;
+  }
+
+  .wiz-chrome a:focus-visible {
+    outline-color: Highlight;
+  }
+}
