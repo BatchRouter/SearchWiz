@@ -254,7 +254,7 @@ impl SearchWiz {
         egui::ScrollArea::vertical()
             .id_salt("first_run")
             .show(ui, |ui| {
-                ui.label(RichText::new("Choose where to search").size(23.0).strong());
+                ui.label(wiz_ui::fonts::heading(ui.ctx(), "Choose where to search").size(23.0));
                 ui.label(
                     RichText::new(
                         "Select the drives and folders SearchWiz should search. The index stays on this device.",
@@ -562,7 +562,7 @@ impl SearchWiz {
         ui.set_width((ui.ctx().content_rect().width() - 70.0).clamp(360.0, 620.0));
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Settings").size(22.0).strong());
+            ui.label(wiz_ui::fonts::heading(ui.ctx(), "Settings").size(22.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(
