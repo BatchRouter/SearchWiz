@@ -1,12 +1,15 @@
 <h1 align="center"><img src="assets/searchwiz.svg" width="48" height="48" alt=""><br>SearchWiz</h1>
-<p align="center">Search files and folders by name from a local index, on your desktop or in your terminal with <code>srw</code>. Available for Windows, macOS, and Linux.</p>
+<p align="center">Find files or folders by the part of their name you remember, using a local index you control.</p>
 <p align="center">
-  <a href="https://github.com/BatchRouter/SearchWiz/releases/latest"><strong>Download SearchWiz</strong></a>
-  · <a href="https://batchrouter.github.io/SearchWiz/">Try the search demo</a>
+  <a href="#install"><strong>Install SearchWiz</strong></a>
+  · <a href="https://batchrouter.github.io/SearchWiz/#demo">Try filename search</a>
   · <a href="#quick-start">Quick start</a>
-  · <a href="#research-and-benchmarks">Benchmarks</a>
   · <a href="#the-wiz-family">The Wiz family</a>
 </p>
+
+![The sample query project matches four names, including Project brief.pdf in Documents / Studio and project-cover.png in Pictures / Studio.](docs/media/readme.png)
+
+Type what you remember, such as **project**, and use the matching paths to tell a brief, a folder, and an image apart. Search from the desktop app or run the same query with `srw` on Windows, macOS, or Linux.
 
 ## Install
 
@@ -142,8 +145,6 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 
 ## Features
 
-<p align="center"><img src="site/assets/social-card.png" width="720" alt="SearchWiz filename search with an illustrative results list."></p>
-
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
 
 ### Choose where to store the index
@@ -174,7 +175,7 @@ SearchWiz uses SQLite for incremental writes, atomic updates, and search results
 
 In a paired Windows 11 run with 500,001 synthetic entries, SearchWiz 0.3.0 used **131.0 MiB**, down from **248.6 MiB** in FindWiz 0.2.2. Building and checkpointing took **12.53 seconds**, down from **118.67 seconds** in that run. A static packed prototype was smaller at **45.9 MiB** and took longer to reopen. It did not implement live writes or crash recovery.
 
-The paired run excludes filesystem enumeration and measures warm queries. Some short searches and live renames were slower on the new layout. See the [complete results and limits](docs/performance.md#release-benchmarks) and [commands to reproduce the study](docs/performance.md#reproduce-the-comparison).
+The paired run excludes filesystem enumeration and measures warm queries. Some short searches and live renames took longer with the new layout. See the [complete results and limits](docs/performance.md#release-benchmarks) and [commands to reproduce the study](docs/performance.md#reproduce-the-comparison).
 
 ## Build from source
 
@@ -197,10 +198,12 @@ Find installers and setup guides for the Wiz family at [StartWiz](https://batchr
 
 | Tool | What it does | Terminal commands |
 | --- | --- | --- |
-| [SpaceWiz](https://github.com/BatchRouter/SpaceWiz) | Shows what’s taking up space with a clickable disk map | `spacewiz-scan` · `swz` |
+| [SpaceWiz](https://batchrouter.github.io/SpaceWiz/) | Shows what’s taking up space with a clickable disk map | `spacewiz-scan` · `swz` |
 | **SearchWiz** (you are here) | Finds files by name from an index you control | `searchwiz-cli` · `srw` |
-| [CopyWiz](https://github.com/BatchRouter/CopyWiz) | Copies files and can verify the destination bytes | `copywiz` · `cwz` |
-| [ZipWiz](https://github.com/BatchRouter/ZipWiz) | Creates and manages archives | `zipwiz` |
+| [CopyWiz](https://batchrouter.github.io/CopyWiz/) | Copies files and can verify the destination bytes | `copywiz` · `cwz` |
+| [ZipWiz](https://batchrouter.github.io/ZipWiz/) | Creates and manages archives | `zipwiz` |
+| [McpWiz](https://batchrouter.github.io/McpWiz/) | Connects MCP clients to the Wiz tools | `mcpwiz` |
+| [CoreWiz](https://batchrouter.github.io/CoreWiz/) | Provides shared Rust components for the Wiz family | — |
 
 
 ## License
