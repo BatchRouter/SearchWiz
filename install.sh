@@ -115,15 +115,17 @@ case "$asset" in
         printf 'SearchWiz is available from the application menu or at %s/searchwiz.\n' "$bin"
         ;;
     *.dmg)
-        mkdir "$scratch/mount"
-        hdiutil attach -nobrowse -readonly -mountpoint "$scratch/mount" "$scratch/$asset" >/dev/null
-        mounted=$scratch/mount
         applications=$HOME/Applications
         app=$applications/SearchWiz.app
         legacy_app=$applications/FindWiz.app
         install -d "$applications"
-        mkdir "$applications/.findwiz-install.lock" || fail "An installation is active in $applications."
-        install_lock=$applications/.searchwiz-install.lock
+        # Older scripts used two different lock paths. Leave both alone.
+        candidate_lock=$applications/.searchwiz-installing
+        mkdir "$candidate_lock" || fail "An installation is active in $applications."
+        install_lock=$candidate_lock
+        mkdir "$scratch/mount"
+        hdiutil attach -nobrowse -readonly -mountpoint "$scratch/mount" "$scratch/$asset" >/dev/null
+        mounted=$scratch/mount
         is_wiz_bundle() {
             [ -d "$1" ] && [ ! -L "$1" ] &&
                 [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = io.github.linkek.findwiz ]

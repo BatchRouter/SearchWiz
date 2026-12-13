@@ -53,6 +53,53 @@ startup status | jq -e '.enabled == false' >/dev/null
 [[ ! -e "$agent" ]]
 printf 'Verified bundled CLI registration and removal of the disposable SearchWiz launch agent.\n'
 
+installer_home="$stage/installer-home"
+installer_downloads="$stage/installer-downloads"
+installer_path="$stage/installer-bin"
+asset="searchwiz-macos-$platform.dmg"
+mkdir -p "$installer_home/Applications/.findwiz-install.lock" "$installer_downloads" "$installer_path"
+ln -s "$output/$asset" "$installer_downloads/$asset"
+(cd "$installer_downloads" && shasum -a 256 "$asset" > SHA256SUMS)
+cat > "$installer_path/curl" <<'EOF'
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        "https://github.com/BatchRouter/SearchWiz/releases/download/$INSTALLER_TEST_TAG/"*)
+            [ "$#" -eq 3 ] && [ "$2" = -o ] || exit 1
+            case "${1##*/}" in
+                SHA256SUMS|"$INSTALLER_TEST_ASSET") cp "$INSTALLER_TEST_DOWNLOADS/${1##*/}" "$3" ;;
+                *) exit 1 ;;
+            esac
+            exit
+            ;;
+    esac
+    shift
+done
+exit 1
+EOF
+chmod +x "$installer_path/curl"
+script_install() {
+    HOME="$installer_home" PATH="$installer_path:$PATH" INSTALLER_TEST_TAG="v$version" \
+        INSTALLER_TEST_ASSET="$asset" INSTALLER_TEST_DOWNLOADS="$installer_downloads" \
+        sh "$repo/install.sh" --version "v$version"
+}
+script_lock="$installer_home/Applications/.searchwiz-installing"
+for _ in 1 2; do
+    script_install
+    [[ ! -e "$script_lock" && -d "$installer_home/Applications/.findwiz-install.lock" ]]
+    "$installer_home/.local/bin/srw" --version | grep -Fq "$version"
+done
+mkdir "$script_lock"
+if script_install > "$stage/blocked-install.log" 2>&1; then
+    printf 'A second installer unexpectedly acquired the existing lock.\n' >&2
+    exit 1
+fi
+grep -Fq 'An installation is active' "$stage/blocked-install.log"
+[[ -d "$script_lock" ]]
+rmdir "$script_lock"
+printf 'Verified repeat shell installations with a legacy marker and exclusive ownership of the current lock.\n'
+
 if [[ -n "$legacy_archive" ]]; then
     legacy_home="$stage/legacy-home"
     applications="$legacy_home/Applications"
@@ -79,4 +126,7 @@ if [[ -n "$legacy_archive" ]]; then
     printf 'Verified manual replacement of FindWiz.app preserves its launch path and index.\n'
 fi
 
-SEARCHWIZ_STATE_DIR="$stage/state" swift "$repo/packaging/macos/test-desktop.swift" "$app" "$version"
+# Launch the copy installed from the DMG, as users do. The window server can keep a launched bundle's disk image busy.
+hdiutil detach "$stage/mount"
+SEARCHWIZ_STATE_DIR="$stage/state" swift "$repo/packaging/macos/test-desktop.swift" \
+    "$installer_home/Applications/SearchWiz.app" "$version"
