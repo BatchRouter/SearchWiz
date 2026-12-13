@@ -32,7 +32,7 @@ name = "srw"
 path = "src/bin/srw.rs"
 
 [dependencies]
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e28436fcc2e226fb1561e2c6e492fb004a4aa8f3", optional = true }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e5de44dbe493e3b8b79f3bd3291ee9fec096935f", optional = true }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "functions", "hooks"] }
 cap-std = "4.0"
 cap-fs-ext = "4.0"
@@ -47,7 +47,7 @@ fs2 = "0.4"
 notify = "8"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e28436fcc2e226fb1561e2c6e492fb004a4aa8f3" }
+wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "e5de44dbe493e3b8b79f3bd3291ee9fec096935f" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Search"] }

@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Pos2, Rect, Response,
-    RichText, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
+    self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response, RichText,
+    Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, vec2,
 };
 use searchwiz::index::{EntryKind, SearchHit};
 use searchwiz::service::{self, Settings};
@@ -12,12 +12,23 @@ use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
 use super::{SearchWiz, SourceSelection, matches_drive};
 
-use wiz_ui::{ACCENT, BG, LINE, MUTED, PANEL, SURFACE};
+use wiz_ui::{Button, Header, Icon, Product};
+
+/// SearchWiz's colours from the shared Wiz palette.
+const PALETTE: wiz_ui::Palette = Product::SearchWiz.palette();
+const BG: Color32 = PALETTE.bg;
+const PANEL: Color32 = PALETTE.panel;
+const SURFACE: Color32 = PALETTE.surface;
+const LINE: Color32 = PALETTE.line;
+const MUTED: Color32 = PALETTE.muted;
+const ACCENT: Color32 = PALETTE.accent;
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
 const SELECTED: Color32 = Color32::from_rgb(31, 57, 57);
 const SEARCH_ID: &str = "searchwiz_query";
 
-pub(super) use wiz_ui::configure;
+pub(super) fn configure(context: &egui::Context) {
+    wiz_ui::configure_product(context, Product::SearchWiz);
+}
 
 enum ResultAction {
     Open(usize),
@@ -66,6 +77,7 @@ impl SearchWiz {
                     .inner_margin(Margin::symmetric(20, 10)),
             )
             .show_inside(root_ui, |ui| self.status(ui));
+        self.header(root_ui);
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
@@ -73,7 +85,6 @@ impl SearchWiz {
                     .inner_margin(Margin::symmetric(20, 15)),
             )
             .show_inside(root_ui, |ui| {
-                self.header(ui);
                 if let Some(error) = self
                     .error
                     .as_ref()
@@ -159,20 +170,14 @@ impl SearchWiz {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(35.0), Sense::hover());
-            ui.painter().rect_filled(rect, 9.0, SELECTED);
-            glyph(
-                ui,
-                Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
-                Glyph::Search,
-                ACCENT,
-            );
-            ui.label(RichText::new("SearchWiz").size(23.0).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    fn header(&mut self, root_ui: &mut Ui) {
+        Header::new(Product::SearchWiz).show_inside(root_ui, |bar| {
+            bar.trailing(|ui| {
                 if ui
-                    .add_enabled(!self.picker_open, egui::Button::new("Settings"))
+                    .add_enabled(
+                        !self.picker_open,
+                        Button::secondary(Icon::Settings, "Settings"),
+                    )
                     .on_hover_text("Manage search sources and startup")
                     .clicked()
                 {
@@ -186,7 +191,7 @@ impl SearchWiz {
                                 && self.awaiting_update.is_none()
                                 && self.checking.is_none()
                                 && self.progress.is_none(),
-                            egui::Button::new("Rebuild index"),
+                            Button::secondary(Icon::Index, "Rebuild index"),
                         )
                         .clicked()
                 {
@@ -194,7 +199,6 @@ impl SearchWiz {
                 }
             });
         });
-        ui.add_space(6.0);
     }
 
     fn search_field(&mut self, ui: &mut Ui) {
@@ -211,7 +215,7 @@ impl SearchWiz {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    glyph(ui, rect, Glyph::Search, MUTED);
+                    glyph(ui, rect, Icon::Search, MUTED);
                     let edit = wiz_ui::text_edit(ui, &mut self.query)
                         .id(Id::new(SEARCH_ID))
                         .frame(Frame::NONE)
@@ -841,7 +845,7 @@ fn source_controls(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(17.0), Sense::hover());
-                        glyph(ui, rect, Glyph::Folder, ACCENT);
+                        glyph(ui, rect, Icon::Folder, ACCENT);
                         let width = (ui.available_width() - 84.0).max(70.0);
                         ui.add_sized([width, 25.0], egui::Label::new(path.as_ref()).truncate())
                             .on_hover_text(path.as_ref());
@@ -972,8 +976,8 @@ fn drive_card(
     let (_, rect) = ui.allocate_space(vec2(width, 65.0));
     let response = ui.interact(rect, ui.make_persistent_id(&drive.path), Sense::click());
     let (icon, kind) = match drive.kind {
-        DriveKind::Local => (Glyph::Drive, "Local drive"),
-        DriveKind::Network => (Glyph::Network, "Network drive"),
+        DriveKind::Local => (Icon::Drive, "Local drive"),
+        DriveKind::Network => (Icon::Network, "Network drive"),
     };
     response.widget_info(|| {
         WidgetInfo::selected(
@@ -1097,8 +1101,8 @@ pub(super) fn result_row(ui: &mut Ui, hit: &SearchHit, selected: bool, index: us
         .parent()
         .map_or_else(|| path.clone(), |parent| parent.to_string_lossy());
     let (icon, tone) = match hit.kind {
-        EntryKind::Directory => (Glyph::Folder, ACCENT),
-        _ => (Glyph::File, MUTED),
+        EntryKind::Directory => (Icon::Folder, ACCENT),
+        _ => (Icon::File, MUTED),
     };
     if ui.is_rect_visible(rect) {
         let fill = if selected {
@@ -1178,82 +1182,14 @@ fn count(value: u64) -> String {
     formatted
 }
 
-enum Glyph {
-    Search,
-    Folder,
-    File,
-    Drive,
-    Network,
-}
-
-fn glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
-    let point = |x: f32, y: f32| -> Pos2 {
-        pos2(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    let painter = ui.painter();
-    let stroke = Stroke::new(1.55_f32, color);
-    match glyph {
-        Glyph::Search => {
-            painter.circle_stroke(point(0.43, 0.43), 0.27 * rect.width(), stroke);
-            painter.line_segment([point(0.62, 0.64), point(0.92, 0.92)], stroke);
-        }
-        Glyph::Folder => {
-            painter.add(Shape::line(
-                vec![
-                    point(0.07, 0.83),
-                    point(0.07, 0.23),
-                    point(0.36, 0.23),
-                    point(0.47, 0.35),
-                    point(0.94, 0.35),
-                    point(0.94, 0.83),
-                    point(0.07, 0.83),
-                ],
-                stroke,
-            ));
-        }
-        Glyph::File => {
-            painter.add(Shape::line(
-                vec![
-                    point(0.23, 0.92),
-                    point(0.23, 0.08),
-                    point(0.61, 0.08),
-                    point(0.81, 0.28),
-                    point(0.81, 0.92),
-                    point(0.23, 0.92),
-                ],
-                stroke,
-            ));
-            painter.line_segment([point(0.61, 0.09), point(0.61, 0.29)], stroke);
-            painter.line_segment([point(0.61, 0.29), point(0.81, 0.29)], stroke);
-        }
-        Glyph::Drive => {
-            painter.rect_stroke(
-                Rect::from_min_max(point(0.06, 0.2), point(0.94, 0.8)),
-                3,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            painter.line_segment([point(0.08, 0.52), point(0.92, 0.52)], stroke);
-            painter.circle_filled(point(0.77, 0.66), 1.15, color);
-        }
-        Glyph::Network => {
-            painter.line_segment([point(0.5, 0.3), point(0.5, 0.58)], stroke);
-            painter.line_segment([point(0.18, 0.58), point(0.82, 0.58)], stroke);
-            for x in [0.18, 0.82] {
-                painter.line_segment([point(x, 0.58), point(x, 0.71)], stroke);
-                painter.circle_stroke(point(x, 0.82), 2.7, stroke);
-            }
-            painter.circle_stroke(point(0.5, 0.2), 3.1, stroke);
-        }
-    }
+fn glyph(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
+    wiz_ui::icons::paint(ui.painter(), rect, icon, color, color);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Pos2, pos2};
 
     #[test]
     fn drive_cards_wrap_without_overlapping_and_select_from_their_full_rectangles() {
