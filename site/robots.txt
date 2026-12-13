@@ -1,3 +1,2 @@
-User-agent: *
-Allow: /SearchWiz/
+# Crawlers use /robots.txt at the hostname root.
 Sitemap: https://batchrouter.github.io/SearchWiz/sitemap.xml
