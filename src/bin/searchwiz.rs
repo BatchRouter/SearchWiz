@@ -171,6 +171,7 @@ fn matches_drive(root: &Path, drive: &DriveRoot) -> bool {
 }
 
 struct Preferences {
+    nav: wiz_ui::settings::SettingsState,
     sources: SourceSelection,
     index_directory: Option<PathBuf>,
     #[cfg(windows)]
@@ -704,6 +705,7 @@ impl SearchWiz {
     fn open_preferences(&mut self) {
         if self.preferences.is_none() && !self.picker_open {
             self.preferences = Some(Preferences {
+                nav: Default::default(),
                 sources: SourceSelection {
                     roots: self.settings.roots.clone(),
                     ..Default::default()
@@ -715,6 +717,13 @@ impl SearchWiz {
                 windows_pending: None,
             });
         }
+    }
+
+    fn shortcut_recording(&self) -> bool {
+        #[cfg(windows)]
+        return self.tray.as_ref().is_some_and(|tray| tray.is_recording());
+        #[cfg(not(windows))]
+        false
     }
 
     fn close_preferences(&mut self) {
