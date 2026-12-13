@@ -11,7 +11,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 6rem; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 1.0625rem/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 var(--font); -webkit-font-smoothing: antialiased; }
 p, h1, h2, h3, figure, ul { margin: 0; }
 h1, h2, h3 { line-height: 1.08; font-weight: 680; }
 a { color: inherit; text-underline-offset: .3em; text-decoration-thickness: 1px; }
@@ -27,6 +27,7 @@ code { font: .9em/1.5 var(--wiz-mono, ui-monospace, "Cascadia Code", "SFMono-Reg
 
 .page-nav { display: flex; flex-wrap: wrap; column-gap: 1.4rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
 .page-nav a { padding-block: .62rem; }
+.page-nav a:hover { color: var(--text); }
 .hero { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center; padding-block: 4.35rem; }
 .hero h1 { font-size: clamp(3rem, 5.7vw, 5.75rem); letter-spacing: -.058em; line-height: 1.02; margin-bottom: 1.2rem; }
 .hero h1 span { display: inline-block; color: var(--accent); }
