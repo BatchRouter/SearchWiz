@@ -64,6 +64,13 @@
       input.focus();
     });
   });
+  document.querySelector(".demo-link").addEventListener("click", event => {
+    event.preventDefault();
+    history.pushState(null, "", "#demo");
+    document.getElementById("demo").scrollIntoView();
+    input.focus({ preventScroll: true });
+    input.select();
+  });
   input.disabled = false;
   filters.hidden = false;
   render();
