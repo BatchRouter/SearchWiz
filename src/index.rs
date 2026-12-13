@@ -286,6 +286,8 @@ impl Index {
     }
 
     /// Open an existing index without initializing or writing its schema.
+    /// An older format opens too: its stats and roots are readable, and
+    /// search reports [`IndexError::NeedsUpgrade`] until a writer converts it.
     pub fn open_read_only(path: &Path) -> Result<Self, IndexError> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -296,7 +298,7 @@ impl Index {
         db.pragma_update(None, "trusted_schema", false)?;
         match database_version(&db)? {
             (APPLICATION_ID, SCHEMA_VERSION) => {}
-            version if legacy_database(version) => return Err(IndexError::NeedsUpgrade),
+            version if legacy_database(version) => {}
             _ => return Err(IndexError::UnsupportedDatabase),
         }
         Ok(Self {
@@ -361,10 +363,19 @@ impl Index {
         self.tree.borrow().pin()
     }
 
+    /// Whether this index still uses an older format that a writer converts
+    /// on its first open.
+    pub fn needs_upgrade(&self) -> Result<bool, IndexError> {
+        Ok(legacy_database(database_version(&self.db)?))
+    }
+
     /// Load committed changes into the in-memory view.
     fn refresh(&self) -> Result<std::cell::RefMut<'_, Tree>, IndexError> {
         let mut tree = self.tree.borrow_mut();
         let read = self.db.unchecked_transaction()?;
+        if legacy_database(database_version(&read)?) {
+            return Err(IndexError::NeedsUpgrade);
+        }
         tree.refresh(&read)?;
         read.commit()?;
         Ok(tree)

@@ -85,7 +85,7 @@ The packed-file prototype uses a parent dictionary, variable-length integers and
 
 Indexes from FindWiz 0.1–0.2 (database versions 1 and 2) and SearchWiz 0.3 (version 3) are converted in place the first time a writer opens them, usually the background indexer at startup. The conversion reads every stored path, rebuilds the tree in one SQLite transaction and drops the old tables and trigram index. No folder is rescanned. If the transaction fails or is interrupted, the previous format stays in place and the next start tries again.
 
-Until the conversion commits, search and `srw search` report that the index is being converted. `srw status` keeps working. Converting the real index described above took 22.3 seconds from version 2 and 17.2 seconds from version 3.
+`srw search` converts the index itself when no other process is writing it. While another process converts it, search reports that the index is being converted, and `srw status` keeps reporting the old index's counts. Converting the real index described above took 22.3 seconds from version 2 and 17.2 seconds from version 3.
 
 After converting, SearchWiz reclaims the freed pages when SQLite can checkpoint the journal and the index and temporary volumes have enough free space. If reclamation was deferred, `srw storage compact` reclaims pages at the same location. Storage relocation writes a compact copy before switching the profile to the new location.
 

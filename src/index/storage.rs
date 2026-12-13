@@ -170,24 +170,9 @@ fn can_vacuum(db: &Connection, database: &Path) -> Option<bool> {
 
 impl Index {
     /// Open an index of any supported version, older formats included, to
-    /// copy it with `compact_into`. Searching an older format is not possible.
+    /// copy it with `compact_into`.
     pub fn open_source(path: &Path) -> Result<Self, IndexError> {
-        match Self::open_read_only(path) {
-            Err(IndexError::NeedsUpgrade) => {
-                let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-                    | OpenFlags::SQLITE_OPEN_NO_MUTEX
-                    | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-                let db = Connection::open_with_flags(database_path(path)?, flags)?;
-                db.busy_timeout(Duration::from_millis(15))?;
-                Ok(Self {
-                    db,
-                    tree: Default::default(),
-                    excluded: Vec::new(),
-                    writable_wal: None,
-                })
-            }
-            other => other,
-        }
+        Self::open_read_only(path)
     }
 
     /// Reclaim unused pages without changing the configured database path.
@@ -482,11 +467,17 @@ mod tests {
             let root = dir.path().join("root");
             write_legacy(&db_path, &root, 64, version);
             let before = std::fs::metadata(&db_path).unwrap().len();
+            let early = Index::open_read_only(&db_path).unwrap();
+            assert!(early.needs_upgrade().unwrap());
+            assert_eq!(early.stats().unwrap().entries, 4 + 2 * 64);
             assert!(matches!(
-                Index::open_read_only(&db_path),
+                early.search("café", 10),
                 Err(IndexError::NeedsUpgrade)
             ));
             let writer = Index::open(&db_path).unwrap();
+            // A reader opened before the conversion searches the new format.
+            assert!(!early.needs_upgrade().unwrap());
+            assert_eq!(early.search("café", 100).unwrap().len(), 64);
             assert_eq!(
                 database_version(&writer.db).unwrap(),
                 (APPLICATION_ID, SCHEMA_VERSION)

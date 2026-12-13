@@ -980,7 +980,11 @@ impl<'t> Edit<'t> {
             .unwrap()
             .remove(&parent)
             .unwrap_or_default();
-        let found = list.iter().copied().filter(|&id| self.key_is(id, key)).collect();
+        let found = list
+            .iter()
+            .copied()
+            .filter(|&id| self.key_is(id, key))
+            .collect();
         self.tree.children.as_mut().unwrap().insert(parent, list);
         found
     }

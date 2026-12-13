@@ -247,6 +247,24 @@ fn with_configured_index<T>(
     work(&mut index)
 }
 
+/// Open the configured index for searching. An index in an older format is
+/// converted first when no other process is writing it; otherwise the
+/// running writer converts it and search reports that it is converting.
+pub fn open_search_index(dir: &Path) -> Result<Option<Index>, ServiceError> {
+    let path = configured_db_path(dir)?;
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let index = Index::open_read_only(&path)?;
+    if index.needs_upgrade()?
+        && let Ok(_writer) = lock_writer(dir)
+    {
+        drop(Index::open(&path)?);
+        return Ok(Some(Index::open_read_only(&path)?));
+    }
+    Ok(Some(index))
+}
+
 pub fn load_settings(dir: &Path) -> io::Result<Settings> {
     load_stored_settings(dir).map(|stored| stored.settings)
 }
