@@ -1178,15 +1178,46 @@ fn count(value: u64) -> String {
     formatted
 }
 
-enum Glyph {
+pub(super) enum Glyph {
     Search,
     Folder,
     File,
     Drive,
     Network,
+    Gear,
 }
 
-fn glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
+/// A square button that shows a glyph, with the label for assistive
+/// technology and as a tooltip.
+pub(super) fn icon_button(ui: &mut Ui, icon: Glyph, label: &str) -> Response {
+    let size = Vec2::splat(wiz_ui::CONTROL_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 7, visuals.bg_fill);
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                7,
+                Stroke::new(1.0_f32, ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = if response.hovered() { ACCENT } else { MUTED };
+        glyph(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+            icon,
+            color,
+        );
+    }
+    response.on_hover_text(label)
+}
+
+pub(super) fn glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
     let point = |x: f32, y: f32| -> Pos2 {
         pos2(
             rect.left() + x * rect.width(),
@@ -1247,6 +1278,26 @@ fn glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
                 painter.circle_stroke(point(x, 0.82), 2.7, stroke);
             }
             painter.circle_stroke(point(0.5, 0.2), 3.1, stroke);
+        }
+        Glyph::Gear => {
+            // Eight teeth around a ring, drawn as one closed outline.
+            let center = rect.center();
+            let outer = 0.47 * rect.width();
+            let inner = 0.35 * rect.width();
+            let teeth = 8;
+            let mut outline = Vec::with_capacity(teeth * 4 + 1);
+            for tooth in 0..teeth {
+                let base = tooth as f32 * std::f32::consts::TAU / teeth as f32;
+                let step = std::f32::consts::TAU / teeth as f32;
+                for (fraction, radius) in [(0.0, inner), (0.18, outer), (0.5, outer), (0.68, inner)]
+                {
+                    let angle = base + fraction * step;
+                    outline.push(center + vec2(angle.cos(), angle.sin()) * radius);
+                }
+            }
+            outline.push(outline[0]);
+            painter.add(Shape::line(outline, stroke));
+            painter.circle_stroke(center, 0.15 * rect.width(), stroke);
         }
     }
 }
