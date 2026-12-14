@@ -128,7 +128,7 @@ srw status
 | Command | Action |
 | --- | --- |
 | `index <folder> [more folders…]` | Save the folders to search and build the index. |
-| `search <query> [--limit N]` | Print up to 100 matching paths by default. Put `--json` before `search` for structured output. |
+| `search <query> [--limit N]` | Print up to 100 matching paths by default. Use `--json` for structured output. |
 | `roots` or `roots suggested` | Show the current folders or suggested folders. |
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
@@ -138,6 +138,8 @@ srw status
 | `rebuild` | Refresh the index using saved folders. |
 | `background` | Watch folders and update the index in the current terminal. |
 | `startup status`, `startup enable`, `startup disable` | Check or change whether the indexer starts when you sign in. |
+
+Add `--progress` to `index` or `rebuild` to see progress on standard error. Use `--state-dir` with an absolute path for a separate index and settings. With `--json`, command results go to standard output and command errors go to standard error.
 
 On Windows, `srw windows-search status <folder>` checks whether a folder is in the Windows Search index scope. Use `srw windows-search include <folder>` to request inclusion.
 

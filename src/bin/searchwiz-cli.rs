@@ -28,6 +28,10 @@ Usage: searchwiz-cli [--json] [--state-dir DIR] COMMAND
   startup enable|disable     Register or unregister at sign-in
   windows-search status DIR  Check Windows Search scope for a folder
   windows-search include DIR Add a folder to the Windows Search scope
+  --json                     Write one JSON result to standard output
+  --state-dir DIR            Use an alternate absolute state directory
+  --progress                 Report progress for index and rebuild on standard error
+  --help                     Show this help
   --version                  Show the SearchWiz version
 
 Pass -- before arguments that start with a hyphen.";
@@ -38,6 +42,7 @@ struct Options {
     limit: Option<usize>,
     args: Vec<OsString>,
     default_storage: bool,
+    progress: bool,
     help: bool,
     version: bool,
 }
@@ -57,6 +62,8 @@ fn main() -> ExitCode {
         Ok(Some(output)) => {
             let result = if json {
                 writeln!(io::stdout().lock(), "{}", output.data)
+            } else if output.text.is_empty() {
+                Ok(())
             } else {
                 writeln!(io::stdout().lock(), "{}", output.text)
             };
@@ -64,20 +71,25 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("SearchWiz could not write the result: {error}");
+                    write_error(json, &format!("Could not write the result: {error}"));
                     ExitCode::FAILURE
                 }
             }
         }
         Ok(None) => ExitCode::SUCCESS,
         Err(error) => {
-            if json {
-                eprintln!("{}", json!({"error": error.to_string()}));
-            } else {
-                eprintln!("SearchWiz: {}", safe_text(&error.to_string()));
-            }
+            write_error(json, &error.to_string());
             ExitCode::FAILURE
         }
+    }
+}
+
+fn write_error(json: bool, error: &str) {
+    let mut stderr = io::stderr().lock();
+    if json {
+        let _ = writeln!(stderr, "{}", json!({"error": error}));
+    } else {
+        let _ = writeln!(stderr, "SearchWiz: {}", safe_text(error));
     }
 }
 
@@ -125,6 +137,10 @@ fn parse(args: Vec<OsString>) -> Result<Options, ServiceError> {
                     options.default_storage = true;
                     continue;
                 }
+                Some("--progress") => {
+                    options.progress = true;
+                    continue;
+                }
                 Some(flag) if flag.starts_with('-') => {
                     return Err(format!("Unknown option {flag}. See --help.").into());
                 }
@@ -157,6 +173,9 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
     if options.limit.is_some() && command != "search" {
         return Err("--limit is only for search".into());
     }
+    if options.progress && !matches!(command, "index" | "rebuild") {
+        return Err("--progress is only for index and rebuild".into());
+    }
     if options.default_storage && !(command == "storage" && args == ["move"]) {
         return Err("--default is only for storage move without a folder".into());
     }
@@ -179,11 +198,11 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
             let mut settings = expected.clone();
             settings.roots.clone_from(&roots);
             service::save_settings_if_current(&dir, &expected, &settings)?;
-            report(service::refresh_once(&dir, &roots, &cancel)?)
+            refresh(&dir, &roots, &cancel, options.progress)?
         }
         "rebuild" if args.is_empty() => {
             let settings = service::load_settings(&dir)?;
-            report(service::refresh_once(&dir, &settings.roots, &cancel)?)
+            refresh(&dir, &settings.roots, &cancel, options.progress)?
         }
         "search" if args.len() == 1 => {
             let query = args[0]
@@ -206,6 +225,26 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
         }
     };
     Ok(Some(output))
+}
+
+fn refresh(
+    dir: &Path,
+    roots: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: bool,
+) -> Result<Output, ServiceError> {
+    let result = service::refresh_once_with_progress(dir, roots, cancel, |sample| {
+        if progress {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "SearchWiz: {} entries seen, {} directories scanned, {} skipped",
+                sample.entries,
+                sample.directories,
+                sample.skipped,
+            );
+        }
+    })?;
+    Ok(report(result))
 }
 
 fn roots(paths: &[PathBuf]) -> Output {

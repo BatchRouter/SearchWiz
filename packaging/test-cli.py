@@ -29,4 +29,11 @@ with tempfile.TemporaryDirectory(prefix="searchwiz-package-") as directory:
     files = [Path(hit["path"]).resolve() for hit in found["results"] if hit["kind"] == "file"]
     assert files == [sample.resolve()], found
 
+    rebuilt = subprocess.run([*cli, "rebuild", "--progress"], check=True, capture_output=True)
+    assert json.loads(rebuilt.stdout)["roots"] == 1, rebuilt.stdout
+    assert b"directories scanned" in rebuilt.stderr, rebuilt.stderr
+
+    absent = subprocess.check_output([binary, "--state-dir", root / "state", "search", "missing-file"])
+    assert absent == b"", absent
+
 print(f"{binary.name} {version} indexed and found {filename}.")
