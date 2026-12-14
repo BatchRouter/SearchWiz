@@ -27,7 +27,8 @@ use cap_std::fs::{Dir, Metadata};
 use caseless::Caseless;
 use native_path::{indexed_parts, read_joined, read_path};
 use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Row, Statement, TransactionBehavior, params,
+    Connection, OpenFlags, OptionalExtension, Row, Rows, Statement, ToSql, TransactionBehavior,
+    params, params_from_iter,
 };
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
@@ -181,6 +182,18 @@ pub struct Index {
     writable_wal: Option<PathBuf>,
     // A pre-upgrade reader can observe an upgrade committed by the writer.
     legacy_reader: bool,
+}
+
+// Only filtered searches add a kind predicate. The unfiltered queries retain
+// their existing index plans.
+macro_rules! search_sql {
+    ($kind:expr, $body:literal, $parameter:literal, $tail:literal) => {
+        if $kind.is_some() {
+            concat!($body, " AND kind=", $parameter, $tail)
+        } else {
+            concat!($body, $tail)
+        }
+    };
 }
 
 impl Index {
@@ -616,6 +629,17 @@ impl Index {
         limit: usize,
         cancel: &AtomicBool,
     ) -> Result<Vec<SearchHit>, IndexError> {
+        self.search_kind_cancellable(query, limit, cancel, None)
+    }
+
+    /// Search with an optional exact entry-kind filter applied before the limit.
+    pub fn search_kind_cancellable(
+        &self,
+        query: &str,
+        limit: usize,
+        cancel: &AtomicBool,
+        kind: Option<EntryKind>,
+    ) -> Result<Vec<SearchHit>, IndexError> {
         check_cancel(cancel)?;
         if query.is_empty() || limit == 0 || query.contains('\0') {
             return Ok(Vec::new());
@@ -630,27 +654,46 @@ impl Index {
         let compact = !self.legacy_reader || database_version(&read)?.1 == SCHEMA_VERSION;
         if let Some(upper) = upper.as_deref() {
             let mut prefix = read.prepare_cached(if compact {
-                "SELECT e.path, e.kind, p.path FROM entries e
-                 CROSS JOIN path_parents p ON p.id=e.parent_id
-                 WHERE e.search_key>=?1 AND e.search_key<?2 ORDER BY e.search_key, e.id LIMIT ?3"
+                search_sql!(
+                    kind,
+                    "SELECT e.path, e.kind, p.path FROM entries e
+                     CROSS JOIN path_parents p ON p.id=e.parent_id
+                     WHERE e.search_key>=?1 AND e.search_key<?2",
+                    "?4",
+                    " ORDER BY e.search_key, e.id LIMIT ?3"
+                )
             } else {
-                "SELECT path, kind FROM entries WHERE search_key>=?1 AND search_key<?2
-                 ORDER BY search_key, id LIMIT ?3"
+                search_sql!(
+                    kind,
+                    "SELECT path, kind FROM entries WHERE search_key>=?1 AND search_key<?2",
+                    "?4",
+                    " ORDER BY search_key, id LIMIT ?3"
+                )
             })?;
-            let mut rows = prefix.query(params![needle, upper, db_limit(limit)])?;
+            let mut rows = query_kind(&mut prefix, params![needle, upper, db_limit(limit)], kind)?;
             while let Some(row) = rows.next()? {
                 check_cancel(cancel)?;
                 hits.push(read_hit(row, compact)?);
             }
         } else {
             let mut highest = read.prepare_cached(if compact {
-                "SELECT e.path, e.kind, p.path FROM entries e
-                 CROSS JOIN path_parents p ON p.id=e.parent_id
-                 WHERE e.search_key>=?1 ORDER BY e.search_key, e.id LIMIT ?2"
+                search_sql!(
+                    kind,
+                    "SELECT e.path, e.kind, p.path FROM entries e
+                     CROSS JOIN path_parents p ON p.id=e.parent_id
+                     WHERE e.search_key>=?1",
+                    "?3",
+                    " ORDER BY e.search_key, e.id LIMIT ?2"
+                )
             } else {
-                "SELECT path, kind FROM entries WHERE search_key>=?1 ORDER BY search_key, id LIMIT ?2"
+                search_sql!(
+                    kind,
+                    "SELECT path, kind FROM entries WHERE search_key>=?1",
+                    "?3",
+                    " ORDER BY search_key, id LIMIT ?2"
+                )
             })?;
-            let mut rows = highest.query(params![needle, db_limit(limit)])?;
+            let mut rows = query_kind(&mut highest, params![needle, db_limit(limit)], kind)?;
             while let Some(row) = rows.next()? {
                 check_cancel(cancel)?;
                 hits.push(read_hit(row, compact)?);
@@ -665,28 +708,48 @@ impl Index {
                     fts_literal(&needle)
                 };
                 let mut substring = read.prepare_cached(if compact {
-                    "SELECT e.path, e.kind, p.path FROM name_search
-                     CROSS JOIN entries e ON e.id=name_search.rowid
-                     CROSS JOIN path_parents p ON p.id=e.parent_id
-                     WHERE name_search MATCH ?1 AND instr(e.search_key, ?2)>1 LIMIT ?3"
+                    search_sql!(kind,
+                        "SELECT e.path, e.kind, p.path FROM name_search
+                         CROSS JOIN entries e ON e.id=name_search.rowid
+                         CROSS JOIN path_parents p ON p.id=e.parent_id
+                         WHERE name_search MATCH ?1 AND instr(e.search_key, ?2)>1", "?4", " LIMIT ?3")
                 } else {
-                    "SELECT e.path, e.kind FROM name_search f CROSS JOIN entries e ON e.id=f.rowid
-                     WHERE f.search_key MATCH ?1 AND instr(e.search_key, ?2)>1 LIMIT ?3"
+                    search_sql!(kind,
+                        "SELECT e.path, e.kind FROM name_search f CROSS JOIN entries e ON e.id=f.rowid
+                         WHERE f.search_key MATCH ?1 AND instr(e.search_key, ?2)>1", "?4", " LIMIT ?3")
                 })?;
-                let mut rows =
-                    substring.query(params![literal, needle, db_limit(limit - hits.len())])?;
+                let mut rows = query_kind(
+                    &mut substring,
+                    params![literal, needle, db_limit(limit - hits.len())],
+                    kind,
+                )?;
                 while let Some(row) = rows.next()? {
                     check_cancel(cancel)?;
                     hits.push(read_hit(row, compact)?);
                 }
             } else {
-                search_short(&read, &needle, limit, compact, cancel, &mut hits)?;
+                search_short(&read, &needle, limit, compact, cancel, kind, &mut hits)?;
             }
         }
 
         check_cancel(cancel)?;
         read.commit()?;
         Ok(hits)
+    }
+}
+
+fn query_kind<'a>(
+    statement: &'a mut Statement<'_>,
+    params: &[&dyn ToSql],
+    kind: Option<EntryKind>,
+) -> rusqlite::Result<Rows<'a>> {
+    if let Some(kind) = kind {
+        let kind = kind as i64;
+        statement.query(params_from_iter(
+            params.iter().copied().chain([&kind as &dyn ToSql]),
+        ))
+    } else {
+        statement.query(params)
     }
 }
 
@@ -732,6 +795,7 @@ fn search_short(
     limit: usize,
     compact: bool,
     cancel: &AtomicBool,
+    kind: Option<EntryKind>,
     hits: &mut Vec<SearchHit>,
 ) -> Result<(), IndexError> {
     let order_key = |row: &Row<'_>| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?));
@@ -746,23 +810,31 @@ fn search_short(
         "SELECT search_key, id FROM entries WHERE (search_key, id)>(?1, ?2)
          ORDER BY search_key, id LIMIT 1 OFFSET ?3",
     )?;
-    // Both the window bound and the substring test use the covering name
-    // index. Only actual hits need a lookup of the native path in entries.
+    // The covering name index supplies the window bounds. Only filtered
+    // searches need to read entry kinds before selecting the hits in a window.
     let mut batch = db.prepare_cached(if compact {
-        "WITH hits AS MATERIALIZED (
-            SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
-              AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1
-            ORDER BY search_key, id LIMIT ?6
-         )
-         SELECT e.path, e.kind, p.path FROM hits CROSS JOIN entries e ON e.id=hits.id
-         CROSS JOIN path_parents p ON p.id=e.parent_id"
+        search_sql!(
+            kind,
+            "WITH hits AS MATERIALIZED (
+                SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
+                  AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1",
+            "?7",
+            " ORDER BY search_key, id LIMIT ?6
+             )
+             SELECT e.path, e.kind, p.path FROM hits CROSS JOIN entries e ON e.id=hits.id
+             CROSS JOIN path_parents p ON p.id=e.parent_id"
+        )
     } else {
-        "WITH hits AS MATERIALIZED (
-            SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
-              AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1
-            ORDER BY search_key, id LIMIT ?6
-         )
-         SELECT e.path, e.kind FROM hits CROSS JOIN entries e ON e.id=hits.id"
+        search_sql!(
+            kind,
+            "WITH hits AS MATERIALIZED (
+                SELECT id FROM entries WHERE (search_key, id)>(?1, ?2)
+                  AND (search_key, id)<=(?3, ?4) AND instr(search_key, ?5)>1",
+            "?7",
+            " ORDER BY search_key, id LIMIT ?6
+             )
+             SELECT e.path, e.kind FROM hits CROSS JOIN entries e ON e.id=hits.id"
+        )
     })?;
     let mut after = (String::new(), 0);
     while hits.len() < limit {
@@ -771,14 +843,18 @@ fn search_short(
             .query_row(params![after.0, after.1, SEARCH_BATCH - 1], order_key)
             .optional()?;
         let through = next.as_ref().unwrap_or(&last);
-        let mut rows = batch.query(params![
-            after.0,
-            after.1,
-            through.0,
-            through.1,
-            needle,
-            db_limit(limit - hits.len())
-        ])?;
+        let mut rows = query_kind(
+            &mut batch,
+            params![
+                after.0,
+                after.1,
+                through.0,
+                through.1,
+                needle,
+                db_limit(limit - hits.len())
+            ],
+            kind,
+        )?;
         while let Some(row) = rows.next()? {
             check_cancel(cancel)?;
             hits.push(read_hit(row, compact)?);

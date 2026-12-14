@@ -324,7 +324,7 @@ fn run_vacuum(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::{SCHEMA, path_bytes, search_key};
+    use crate::index::{EntryKind, SCHEMA, SEARCH_BATCH, SearchHit, path_bytes, search_key};
     use rusqlite::params;
 
     fn write_legacy(path: &Path, root: &Path, files: usize, version: i32) {
@@ -353,15 +353,15 @@ mod tests {
                 .join("Workspace/January/Multi-year sales reports/Customer files")
                 .join(format!("{:04}", i / 32))
                 .join(&name);
-            insert_legacy_entry(&tx, &path, &search_key(&name));
+            insert_legacy_entry(&tx, &path, &search_key(&name), EntryKind::File);
         }
         tx.commit().unwrap();
     }
 
-    fn insert_legacy_entry(db: &Connection, path: &Path, key: &str) {
+    fn insert_legacy_entry(db: &Connection, path: &Path, key: &str, kind: EntryKind) {
         db.execute(
-            "INSERT INTO entries(root_id, path, search_key, kind) VALUES(1, ?1, ?2, 0)",
-            params![path_bytes(path), key],
+            "INSERT INTO entries(root_id, path, search_key, kind) VALUES(1, ?1, ?2, ?3)",
+            params![path_bytes(path), key, kind as i64],
         )
         .unwrap();
         db.execute(
@@ -396,6 +396,93 @@ mod tests {
             assert!(reader.contains_path(&hits[0].path).unwrap());
             assert_eq!(reader.search("é", 50).unwrap(), hits);
         }
+    }
+
+    #[test]
+    fn kind_filter_applies_before_limits_in_legacy_and_compact_searches() {
+        for version in [1, 2] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = dir.path().join("old.sqlite");
+            let root = dir.path().join("root");
+            write_legacy(&db_path, &root, 0, version);
+            let mut db = Connection::open(&db_path).unwrap();
+            register_legacy_functions(&db).unwrap();
+            let tx = db.transaction().unwrap();
+            for (name, kind) in [
+                ("Café", EntryKind::File),
+                ("Café-link", EntryKind::Symlink),
+                ("Café-folder", EntryKind::Directory),
+                ("a-Café.txt", EntryKind::File),
+                ("z-Café-folder", EntryKind::Directory),
+                ("\u{10ffff}-a.txt", EntryKind::File),
+                ("\u{10ffff}-z-folder", EntryKind::Directory),
+                ("zz-ς-folder", EntryKind::Directory),
+            ] {
+                insert_legacy_entry(&tx, &root.join(name), &search_key(name), kind);
+            }
+            // Put a short-query directory hit past a full window of matching files.
+            for i in 0..SEARCH_BATCH {
+                let name = format!("a-Σ-{i:04}.txt");
+                insert_legacy_entry(&tx, &root.join(&name), &search_key(&name), EntryKind::File);
+            }
+            tx.execute(
+                "UPDATE roots SET entry_count=(SELECT count(*) FROM entries)",
+                [],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            drop(db);
+
+            let reader = Index::open_read_only(&db_path).unwrap();
+            assert_eq!(database_version(&reader.db).unwrap().1, version);
+            assert_kind_filter_results(&reader, &root);
+
+            let writer = Index::open(&db_path).unwrap();
+            assert_eq!(database_version(&writer.db).unwrap().1, SCHEMA_VERSION);
+            assert_kind_filter_results(&reader, &root);
+            assert_kind_filter_results(&writer, &root);
+        }
+    }
+
+    fn assert_kind_filter_results(index: &Index, root: &Path) {
+        let cancel = AtomicBool::new(false);
+        let expected = |name, kind| SearchHit {
+            path: root.join(name),
+            kind,
+        };
+        let search = |query, limit, kind| {
+            index
+                .search_kind_cancellable(query, limit, &cancel, kind)
+                .unwrap()
+        };
+        let directory = Some(EntryKind::Directory);
+        let prefix = expected("Café-folder", EntryKind::Directory);
+        assert_eq!(search("CAFE\u{301}", 1, directory), [prefix.clone()]);
+        assert_eq!(
+            search("CAFE\u{301}", 2, directory),
+            [prefix, expected("z-Café-folder", EntryKind::Directory)]
+        );
+        assert_eq!(
+            search("CAFE\u{301}", 3, Some(EntryKind::File)),
+            [
+                expected("Café", EntryKind::File),
+                expected("a-Café.txt", EntryKind::File)
+            ]
+        );
+        assert_eq!(search("Café", 5, None), index.search("Café", 5).unwrap());
+        assert_eq!(
+            search("\u{10ffff}", 1, directory),
+            [expected("\u{10ffff}-z-folder", EntryKind::Directory)]
+        );
+        assert_eq!(
+            search("σ", 1, directory),
+            [expected("zz-ς-folder", EntryKind::Directory)]
+        );
+        assert!(search("σ", 1, Some(EntryKind::Other)).is_empty());
+        assert!(matches!(
+            index.search_kind_cancellable("Café", 1, &AtomicBool::new(true), directory),
+            Err(IndexError::Cancelled)
+        ));
     }
 
     #[test]
@@ -601,7 +688,7 @@ mod tests {
         let before = std::fs::read(&source).unwrap();
         let wal_entry = root.join("committed-σ-in-WAL.txt");
         let tx = writer.transaction().unwrap();
-        insert_legacy_entry(&tx, &wal_entry, "committed-σ-in-wal.txt");
+        insert_legacy_entry(&tx, &wal_entry, "committed-σ-in-wal.txt", EntryKind::File);
         tx.execute("UPDATE roots SET entry_count=entry_count+1", [])
             .unwrap();
         tx.commit().unwrap();
