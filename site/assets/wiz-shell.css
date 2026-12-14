@@ -70,6 +70,62 @@
   --wiz-chrome-accent: #8ab8ff;
 }
 
+.wiz-chrome[data-wiz-product="diskwiz"] {
+  --wiz-chrome-bg: #101b23;
+  --wiz-chrome-raised: #182833;
+  --wiz-chrome-line: #315062;
+  --wiz-chrome-muted: #b0cad4;
+  --wiz-chrome-accent: #6ed3f0;
+}
+
+.wiz-chrome[data-wiz-product="apiwiz"] {
+  --wiz-chrome-bg: #101c20;
+  --wiz-chrome-raised: #17292c;
+  --wiz-chrome-line: #335256;
+  --wiz-chrome-muted: #b2cbcb;
+  --wiz-chrome-accent: #73e3ec;
+}
+
+.wiz-chrome[data-wiz-product="grepwiz"] {
+  --wiz-chrome-bg: #1d1613;
+  --wiz-chrome-raised: #2a211c;
+  --wiz-chrome-line: #553b2f;
+  --wiz-chrome-muted: #d4bab0;
+  --wiz-chrome-accent: #ffa97e;
+}
+
+.wiz-chrome[data-wiz-product="hashwiz"] {
+  --wiz-chrome-bg: #1d1a11;
+  --wiz-chrome-raised: #2a2517;
+  --wiz-chrome-line: #544730;
+  --wiz-chrome-muted: #d4c9a9;
+  --wiz-chrome-accent: #f7d56f;
+}
+
+.wiz-chrome[data-wiz-product="watchwiz"] {
+  --wiz-chrome-bg: #1e1518;
+  --wiz-chrome-raised: #2b1d23;
+  --wiz-chrome-line: #52363d;
+  --wiz-chrome-muted: #d4b9bd;
+  --wiz-chrome-accent: #f79a9a;
+}
+
+.wiz-chrome[data-wiz-product="benchwiz"] {
+  --wiz-chrome-bg: #131b14;
+  --wiz-chrome-raised: #1e2a20;
+  --wiz-chrome-line: #39543d;
+  --wiz-chrome-muted: #b9cbb4;
+  --wiz-chrome-accent: #9bdc91;
+}
+
+.wiz-chrome[data-wiz-product="docwiz"] {
+  --wiz-chrome-bg: #101820;
+  --wiz-chrome-raised: #192630;
+  --wiz-chrome-line: #30404e;
+  --wiz-chrome-muted: #afc2cf;
+  --wiz-chrome-accent: #82c9ff;
+}
+
 .wiz-chrome {
   --wiz-chrome-text: #f1f5f7;
   --wiz-chrome-ink: #101818;
