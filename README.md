@@ -145,6 +145,8 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 
 ## Features
 
+The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, SearchWiz uses its own palette.
+
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
 
 ### Choose where to store the index
