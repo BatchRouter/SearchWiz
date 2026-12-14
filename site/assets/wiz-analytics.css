@@ -1,0 +1,132 @@
+.wiz-analytics {
+  box-sizing: border-box;
+  border: 1px solid #53697c;
+  border-radius: .75rem;
+  padding: clamp(1rem, 3vw, 1.35rem);
+  color: #f1f5f7;
+  background: #192630;
+  color-scheme: dark;
+  font: 1rem/1.5 var(--wiz-font, system-ui, sans-serif);
+  box-shadow: 0 .45rem 1.8rem rgb(0 0 0 / 28%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: start;
+}
+
+.wiz-analytics[hidden],
+.wiz-analytics-settings-button[hidden] {
+  display: none;
+}
+
+.wiz-analytics-prompt {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  width: min(27rem, calc(100% - 2rem));
+  max-height: 60vh;
+  max-height: 60dvh;
+}
+
+.wiz-analytics-dialog {
+  width: min(29rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+}
+
+.wiz-analytics-dialog::backdrop {
+  background: rgb(6 13 19 / 60%);
+}
+
+.wiz-analytics-heading {
+  margin: 0 0 .45rem;
+  color: inherit;
+  font: 680 1.15rem/1.25 var(--wiz-font, system-ui, sans-serif);
+  letter-spacing: normal;
+}
+
+.wiz-analytics-text {
+  margin: 0 0 .55rem;
+  color: inherit;
+  font: inherit;
+}
+
+.wiz-analytics-policy {
+  color: #b6e1ff;
+  font-size: .9rem;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.wiz-analytics-status {
+  margin: .8rem 0 0;
+  color: #c5d5e0;
+  font-size: .9rem;
+}
+
+.wiz-analytics-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-top: .9rem;
+}
+
+.wiz-analytics-choice,
+.wiz-analytics-close {
+  min-height: 2.75rem;
+  border: 1px solid #7890a3;
+  border-radius: .45rem;
+  padding: .45rem .8rem;
+  background: #243746;
+  color: #f1f5f7;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wiz-analytics-choice {
+  flex: 1 1 7rem;
+  font-weight: 650;
+}
+
+.wiz-analytics-choice:hover,
+.wiz-analytics-close:hover {
+  background: #314b60;
+}
+
+.wiz-analytics-close {
+  display: block;
+  margin-top: .65rem;
+  margin-inline-start: auto;
+  border-color: transparent;
+  background: transparent;
+}
+
+.wiz-analytics-settings-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: .25rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wiz-analytics :focus-visible,
+.wiz-analytics-settings-button:focus-visible {
+  border-radius: .2rem;
+  outline: 2px solid #82c9ff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 25rem) {
+  .wiz-analytics-prompt {
+    inset-inline-end: max(.5rem, env(safe-area-inset-right));
+    inset-block-end: max(.5rem, env(safe-area-inset-bottom));
+    width: calc(100% - 1rem);
+  }
+}
