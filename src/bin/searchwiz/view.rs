@@ -626,8 +626,16 @@ impl SearchWiz {
             });
         });
         ui.add_space(6.0);
-        // Reserve one line for save actions and one for status messages.
-        let footer = wiz_ui::CONTROL_HEIGHT * 2.0 + 4.0;
+        let prefs = self.preferences.as_ref()?;
+        let drafts_changed = self.settings.roots != prefs.sources.roots
+            || self.settings.index_directory != prefs.index_directory;
+        let footer_rows = u8::from(self.settings_pending || self.error.is_some())
+            + u8::from(drafts_changed && !self.settings_pending);
+        let footer = if footer_rows == 0 {
+            0.0
+        } else {
+            wiz_ui::CONTROL_HEIGHT * f32::from(footer_rows) + 8.0
+        };
         let body = vec2(
             ui.available_width(),
             (ui.available_height() - footer).max(160.0),
@@ -655,6 +663,17 @@ impl SearchWiz {
         if page_action.is_some() {
             action = page_action;
         }
+        let prefs = self.preferences.as_ref()?;
+        let roots = &prefs.sources.roots;
+        let sources_changed = self.settings.roots != *roots;
+        let storage_changed = self.settings.index_directory != prefs.index_directory;
+        if drafts_changed != (sources_changed || storage_changed) {
+            // Recompute the content height after showing or hiding the save controls.
+            ui.ctx().request_repaint();
+        }
+        if footer_rows == 0 {
+            return action;
+        }
         ui.separator();
         if self.settings_pending {
             ui.horizontal(|ui| {
@@ -664,10 +683,6 @@ impl SearchWiz {
         } else if let Some(error) = &self.error {
             ui.colored_label(AMBER, error);
         }
-        let prefs = self.preferences.as_ref()?;
-        let roots = &prefs.sources.roots;
-        let sources_changed = self.settings.roots != *roots;
-        let storage_changed = self.settings.index_directory != prefs.index_directory;
         let label = match (sources_changed, storage_changed) {
             (true, true) => "Save changes",
             (false, true) => "Save storage",
@@ -675,9 +690,10 @@ impl SearchWiz {
             _ => "Save sources",
         };
         if (sources_changed || storage_changed)
+            && !self.settings_pending
             && ui
                 .add_enabled(
-                    !self.settings_pending && !self.picker_open && self.directory.is_some(),
+                    !self.picker_open && self.directory.is_some(),
                     primary(label),
                 )
                 .clicked()
@@ -1357,11 +1373,7 @@ const SETTINGS_PAGES: [SettingsPage<'static>; 4] = [
     },
     SettingsPage {
         id: "launch",
-        title: if cfg!(windows) {
-            "Launch and startup"
-        } else {
-            "Startup"
-        },
+        title: "Startup",
         keywords: if cfg!(windows) {
             &[
                 "launch shortcut",
