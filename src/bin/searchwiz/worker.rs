@@ -8,15 +8,20 @@ use std::time::SystemTime;
 
 use cap_fs_ext::MetadataExt;
 use eframe::egui;
-use searchwiz::index::{Index, IndexStats, SearchHit};
+use searchwiz::index::{EntryKind, Index, IndexStats, SearchHit};
 use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
 
+use super::desktop_options::DesktopOptions;
 use super::drives::{self, DriveRoot};
 
-const RESULT_LIMIT: usize = 250;
+pub(super) struct Startup {
+    pub(super) directory: PathBuf,
+    pub(super) settings: Settings,
+    pub(super) desktop_options: Result<DesktopOptions, String>,
+}
 
 pub(super) enum Event {
-    Started(Result<(PathBuf, Settings), String>),
+    Started(Result<Startup, String>),
     SuggestedFolders(Vec<PathBuf>),
     Drives(Vec<DriveRoot>),
     Overview(u64, Result<Box<Overview>, String>),
@@ -54,6 +59,21 @@ pub(super) struct SearchResult {
     pub(super) limited: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SearchOptions {
+    pub(super) limit: usize,
+    pub(super) kind: Option<EntryKind>,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        Self {
+            limit: DesktopOptions::default().result_limit,
+            kind: None,
+        }
+    }
+}
+
 enum Request {
     Overview {
         external_watcher: bool,
@@ -63,6 +83,7 @@ enum Request {
     Search {
         generation: u64,
         query: String,
+        options: SearchOptions,
         cancelled: Arc<AtomicBool>,
     },
 }
@@ -105,7 +126,13 @@ impl Workers {
                 service::state_dir()
                     .and_then(|directory| {
                         let settings = service::load_settings(&directory)?;
-                        Ok((directory, settings))
+                        let desktop_options =
+                            DesktopOptions::load(&directory).map_err(|error| error.to_string());
+                        Ok(Startup {
+                            directory,
+                            settings,
+                            desktop_options,
+                        })
                     })
                     .map_err(|error| error.to_string()),
             )
@@ -165,6 +192,7 @@ impl Workers {
                     Request::Search {
                         generation,
                         query,
+                        options,
                         cancelled,
                     } => {
                         if cancelled.load(Ordering::Relaxed) {
@@ -176,7 +204,14 @@ impl Workers {
                             if settings.index_directory != index_directory {
                                 return Err("The index storage folder changed.".into());
                             }
-                            search(&mut reader, &directory, &settings, &query, &cancelled)
+                            search(
+                                &mut reader,
+                                &directory,
+                                &settings,
+                                &query,
+                                options,
+                                &cancelled,
+                            )
                         })();
                         if !cancelled.load(Ordering::Relaxed) {
                             if found.is_err() {
@@ -216,6 +251,7 @@ impl Workers {
         &self,
         generation: u64,
         query: String,
+        options: SearchOptions,
         cancelled: Arc<AtomicBool>,
     ) -> bool {
         self.requests.as_ref().is_some_and(|requests| {
@@ -223,6 +259,7 @@ impl Workers {
                 .send(Request::Search {
                     generation,
                     query,
+                    options,
                     cancelled,
                 })
                 .is_ok()
@@ -462,6 +499,7 @@ fn search(
     directory: &Path,
     settings: &Settings,
     query: &str,
+    options: SearchOptions,
     cancelled: &AtomicBool,
 ) -> Result<SearchResult, String> {
     let Some(cached) = reader.open(directory, settings)? else {
@@ -472,16 +510,56 @@ fn search(
     };
     let mut hits = cached
         .index
-        .search_cancellable(query, RESULT_LIMIT + 1, cancelled)
+        .search_kind_cancellable(query, options.limit + 1, cancelled, options.kind)
         .map_err(|error| error.to_string())?;
-    let limited = hits.len() > RESULT_LIMIT;
-    hits.truncate(RESULT_LIMIT);
+    let limited = hits.len() > options.limit;
+    hits.truncate(options.limit);
     Ok(SearchResult { hits, limited })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_search_applies_the_type_filter_before_the_result_limit() {
+        let fixture = tempfile::tempdir().unwrap();
+        let directory = fixture.path().join("profile");
+        let root = fixture.path().join("source");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(root.join("match-folder")).unwrap();
+        std::fs::write(root.join("match-first.txt"), "fixture").unwrap();
+        std::fs::write(root.join("match-second.txt"), "fixture").unwrap();
+        service::prepare_state_dir(&directory).unwrap();
+
+        let settings = Settings::default();
+        let cancel = AtomicBool::new(false);
+        let mut writer = Index::open(&service::db_path_for(&directory, &settings)).unwrap();
+        writer.rebuild(&[root], &cancel).unwrap();
+        let mut reader = Reader::default();
+        let mut find = |kind| {
+            search(
+                &mut reader,
+                &directory,
+                &settings,
+                "match-",
+                SearchOptions {
+                    limit: 1,
+                    kind: Some(kind),
+                },
+                &cancel,
+            )
+            .unwrap()
+        };
+        let files = find(EntryKind::File);
+        assert!(files.limited);
+        assert_eq!(files.hits.len(), 1);
+        assert_eq!(files.hits[0].kind, EntryKind::File);
+        let folders = find(EntryKind::Directory);
+        assert!(!folders.limited);
+        assert_eq!(folders.hits.len(), 1);
+        assert_eq!(folders.hits[0].kind, EntryKind::Directory);
+    }
 
     #[test]
     fn a_first_run_search_leaves_the_unconfigured_state_directory_absent() {
@@ -498,6 +576,7 @@ mod tests {
             &directory,
             &settings,
             "name",
+            SearchOptions::default(),
             &AtomicBool::new(false),
         )
         .unwrap();
@@ -530,7 +609,15 @@ mod tests {
         let after = overview(&mut reader, &directory, &settings, false).unwrap();
         assert_ne!(before.revision, after.revision);
         assert!(after.disk_bytes.is_some_and(|bytes| bytes > 0));
-        let found = search(&mut reader, &directory, &settings, "new-match", &cancel).unwrap();
+        let found = search(
+            &mut reader,
+            &directory,
+            &settings,
+            "new-match",
+            SearchOptions::default(),
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(found.hits.len(), 1);
         assert_eq!(found.hits[0].path, path);
     }
@@ -567,7 +654,17 @@ mod tests {
         let mut replacement = original.clone();
         replacement[0] = if replacement[0] == b'0' { b'1' } else { b'0' };
         std::fs::write(&marker, replacement).unwrap();
-        assert!(search(&mut reader, &directory, &settings, "original", &cancel).is_err());
+        assert!(
+            search(
+                &mut reader,
+                &directory,
+                &settings,
+                "original",
+                SearchOptions::default(),
+                &cancel
+            )
+            .is_err()
+        );
         assert!(reader.cached.is_none());
         assert!(overview(&mut reader, &directory, &settings, false).is_err());
 
@@ -577,7 +674,15 @@ mod tests {
             .revision
             .unwrap();
         assert!(after.0 > before.0);
-        let found = search(&mut reader, &directory, &settings, "original", &cancel).unwrap();
+        let found = search(
+            &mut reader,
+            &directory,
+            &settings,
+            "original",
+            SearchOptions::default(),
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(found.hits[0].path, result_path);
     }
 
@@ -615,7 +720,12 @@ mod tests {
         assert!(workers.overview(false, Settings::default()));
         workers.open_index(&new_state, None);
         assert!(workers.overview(false, Settings::default()));
-        assert!(workers.search(1, "indexed".into(), Arc::new(cancel)));
+        assert!(workers.search(
+            1,
+            "indexed".into(),
+            SearchOptions::default(),
+            Arc::new(cancel)
+        ));
 
         let mut retired = false;
         let mut current = false;

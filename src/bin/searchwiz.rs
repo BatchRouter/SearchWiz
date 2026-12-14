@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[path = "searchwiz/desktop_options.rs"]
+mod desktop_options;
 #[path = "searchwiz/drives.rs"]
 mod drives;
 #[cfg(windows)]
@@ -21,11 +23,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use desktop_options::DesktopOptions;
 use drives::DriveRoot;
 use eframe::egui;
-use searchwiz::index::{IndexProgress, RebuildReport};
+use searchwiz::index::{EntryKind, IndexProgress, RebuildReport};
 use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
-use worker::{Event, FolderPicker, Overview, SearchResult, Workers};
+use worker::{Event, FolderPicker, Overview, SearchOptions, SearchResult, Startup, Workers};
 
 const INDEX_POLL_INTERVAL: Duration = Duration::from_millis(750);
 const IDLE_INDEX_POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -177,6 +180,7 @@ fn matches_drive(root: &Path, drive: &DriveRoot) -> bool {
 }
 
 struct Preferences {
+    nav: wiz_ui::settings::SettingsState,
     sources: SourceSelection,
     index_directory: Option<PathBuf>,
     #[cfg(windows)]
@@ -189,6 +193,8 @@ struct SearchWiz {
     workers: Workers,
     directory: Option<PathBuf>,
     settings: Settings,
+    desktop_options: DesktopOptions,
+    desktop_options_error: Option<String>,
     suggested: Vec<PathBuf>,
     drives: Option<Vec<DriveRoot>>,
     overview: Option<Overview>,
@@ -209,6 +215,7 @@ struct SearchWiz {
     pending_storage_save: Option<Settings>,
     refresh_pending: bool,
     query: String,
+    result_kind: Option<EntryKind>,
     focus_query: bool,
     generation: u64,
     due: Option<Instant>,
@@ -252,6 +259,8 @@ impl SearchWiz {
             workers: Workers::start(context),
             directory: None,
             settings: Settings::default(),
+            desktop_options: DesktopOptions::default(),
+            desktop_options_error: None,
             suggested: Vec::new(),
             drives: None,
             overview: None,
@@ -272,6 +281,7 @@ impl SearchWiz {
             pending_storage_save: None,
             refresh_pending: false,
             query,
+            result_kind: None,
             focus_query: true,
             generation: 0,
             due: None,
@@ -303,8 +313,19 @@ impl SearchWiz {
     fn poll(&mut self, context: &egui::Context) {
         while let Ok(event) = self.workers.events.try_recv() {
             match event {
-                Event::Started(Ok((directory, settings))) => {
+                Event::Started(Ok(Startup {
+                    directory,
+                    settings,
+                    desktop_options,
+                })) => {
                     self.directory = Some(directory);
+                    match desktop_options {
+                        Ok(options) => self.desktop_options = options,
+                        Err(error) => {
+                            self.desktop_options_error =
+                                Some(format!("Could not load desktop settings. {error}"));
+                        }
+                    }
                     self.open_configured_index(&settings);
                     self.onboarding_index_directory
                         .clone_from(&settings.index_directory);
@@ -526,6 +547,10 @@ impl SearchWiz {
                 if self.workers.search(
                     self.generation,
                     self.query.trim().to_owned(),
+                    SearchOptions {
+                        limit: self.desktop_options.result_limit,
+                        kind: self.active_result_kind(),
+                    },
                     Arc::clone(&cancelled),
                 ) {
                     self.search = Some(cancelled);
@@ -694,6 +719,31 @@ impl SearchWiz {
             .then(|| Instant::now() + delay);
     }
 
+    fn active_result_kind(&self) -> Option<EntryKind> {
+        #[cfg(windows)]
+        if self.quick_search.is_open() {
+            return None;
+        }
+        self.result_kind
+    }
+
+    fn save_desktop_options(&mut self, options: DesktopOptions) {
+        let Some(directory) = &self.directory else {
+            return;
+        };
+        match options.save(directory) {
+            Ok(()) => {
+                self.desktop_options = options;
+                self.desktop_options_error = None;
+                self.schedule_search(Duration::ZERO);
+            }
+            Err(error) => {
+                self.desktop_options_error =
+                    Some(format!("Could not save desktop settings. {error}"));
+            }
+        }
+    }
+
     fn reset_search(&mut self) {
         if let Some(cancelled) = self.search.take() {
             cancelled.store(true, Ordering::Relaxed);
@@ -710,6 +760,7 @@ impl SearchWiz {
     fn open_preferences(&mut self) {
         if self.preferences.is_none() && !self.picker_open {
             self.preferences = Some(Preferences {
+                nav: Default::default(),
                 sources: SourceSelection {
                     roots: self.settings.roots.clone(),
                     ..Default::default()
@@ -723,7 +774,18 @@ impl SearchWiz {
         }
     }
 
+    fn shortcut_recording(&self) -> bool {
+        #[cfg(windows)]
+        return self.tray.as_ref().is_some_and(|tray| tray.is_recording());
+        #[cfg(not(windows))]
+        false
+    }
+
     fn close_preferences(&mut self) {
+        #[cfg(windows)]
+        if let Some(tray) = &mut self.tray {
+            tray.finish_shortcut_edit();
+        }
         self.preferences = None;
         self.focus_query = true;
     }
