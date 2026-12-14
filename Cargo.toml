@@ -32,7 +32,7 @@ name = "srw"
 path = "src/bin/srw.rs"
 
 [dependencies]
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "2071864183df764f80cb81b3ecacfc5a7546428d", optional = true }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "8d3eef315a2ce2290914d4a3a4e3bb9397371275", optional = true }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "functions", "hooks"] }
 cap-std = "4.0"
 cap-fs-ext = "4.0"
@@ -47,12 +47,12 @@ fs2 = "0.4"
 notify = "8"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "2071864183df764f80cb81b3ecacfc5a7546428d" }
+wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "8d3eef315a2ce2290914d4a3a4e3bb9397371275" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Search"] }
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [[bin]]
 name = "searchwiz-provider"

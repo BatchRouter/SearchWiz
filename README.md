@@ -104,13 +104,13 @@ Compare the downloaded file’s SHA-256 hash with the entry for that filename in
 
 ### Search your files
 
-1. **Choose where to search.** On first launch, select one or more local or network drives. You can also use **Suggested folders**, **Browse…**, or enter an absolute folder path and choose **Add**. On Windows you can enter a UNC share such as `\\NAS\Documents`. On macOS or Linux, connect to the share in your operating system and choose its mounted directory.
+1. **Choose where to search.** On first launch, select one or more local or network drives. You can use **Add suggested**, **Browse…**, or enter an absolute folder path and choose **Add**. On Windows you can enter a UNC share such as `\\NAS\Documents`. On macOS or Linux, connect to the share in your operating system and choose its mounted directory.
 2. **Start indexing and search.** Choose **Start indexing**, then type part of a filename or folder name. Search ignores case, and results appear while entries are still being indexed. The footer shows the entry, folder, and skip counts and the location being scanned.
 3. **Manage your sources.** Open **Settings** and use **Search sources** to change what SearchWiz indexes, then choose **Save sources**. Use **Rebuild index** to rescan your saved sources. To start over, remove all sources and choose **Clear index**.
 
 The desktop app and the command line share one local index for your account. SearchWiz records names and file locations without opening file contents. Saved sources load automatically when SearchWiz opens. The indexer watches for changes while it runs and refreshes sources periodically when it cannot watch them. A rebuild keeps the existing results available while the new index is prepared.
 
-If a drive or share is offline, click the offline count in the footer to see which sources to reconnect. On macOS and Linux, enable **Keep the index updated after I sign in** in **Settings** to start indexing in the background when you sign in.
+If a drive or share is offline, click the offline count in the footer to see which sources to reconnect. On macOS and Linux, enable **Keep the index updated after I sign in** under **Settings → Startup** to start indexing in the background when you sign in.
 
 ### Command line
 
@@ -120,6 +120,7 @@ Use `searchwiz-cli` or its shortcut `srw`. Both commands use the same local inde
 srw index "$HOME/Documents" "$HOME/Pictures"
 srw search "project brief"
 srw --json search "report"
+srw search "report" --kind file
 srw status
 ```
 
@@ -128,7 +129,7 @@ srw status
 | Command | Action |
 | --- | --- |
 | `index <folder> [more folders…]` | Save the folders to search and build the index. |
-| `search <query> [--limit N]` | Print up to 100 matching paths by default. Put `--json` before `search` for structured output. |
+| `search <query> [--limit N] [--kind file\|folder]` | Print up to 100 matching paths by default. Use `--kind` to restrict the result and `--json` for structured output. A matching folder has `"kind":"directory"` in JSON. |
 | `roots` or `roots suggested` | Show the current folders or suggested folders. |
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
@@ -139,6 +140,8 @@ srw status
 | `background` | Watch folders and update the index in the current terminal. |
 | `startup status`, `startup enable`, `startup disable` | Check or change whether the indexer starts when you sign in. |
 
+Add `--progress` to `index` or `rebuild` to see progress on standard error. Use `--state-dir` with an absolute path for a separate index and settings. With `--json`, command results go to standard output and command errors go to standard error.
+
 On Windows, `srw windows-search status <folder>` checks whether a folder is in the Windows Search index scope. Use `srw windows-search include <folder>` to request inclusion.
 
 <a name="what-it-does"></a>
@@ -147,9 +150,15 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
 
+### Desktop filters and settings
+
+In the development build, use **All**, **Files**, or **Folders** beside the desktop search field. The filter applies before the result limit. **All** includes every indexed item type, including symlinks.
+
+Open **Settings** with **Ctrl+,** on Windows and Linux or **⌘+,** on macOS. **Ctrl+F** or **⌘+F** focuses the settings search while Settings is open. Type a setting such as `index location`, `startup`, or `limit` to find its page. Under **Advanced**, choose a maximum of 50, 100, 250, 500, or 1,000 matches per search. The default is 250. The app saves the choice for your profile and applies it to the desktop and Windows quick search.
+
 ### Choose where to store the index
 
-Under **Index storage** on the first-run screen or in **Settings**, choose **Choose index folder…**. Pick a writable local folder where you want SearchWiz to keep the database. Choose **Start indexing** on first run or **Save storage** in Settings. If you also changed your search sources, choose **Save changes**. **Use default** selects the original per-user location.
+Under **Index storage** on the first-run screen or under **Settings → Index storage**, choose **Choose index folder…**. Pick a writable local folder where you want SearchWiz to keep the database. Choose **Start indexing** on first run or **Save storage** in Settings. If you also changed your search sources, choose **Save changes**. **Use default** selects the original per-user location.
 
 If you already have an index, SearchWiz compacts it and verifies the new copy before switching to it. Your selected search sources carry over. The desktop app, background indexer, and command line share the active index. SearchWiz creates a `.findwiz-index` subfolder in a custom location. **Index storage** shows your selection and the space used by the index when available.
 
@@ -159,9 +168,9 @@ If SearchWiz cannot remove the previous index after a move, `srw storage show` (
 
 Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification area. Type to search, use the arrow keys to select a result, and press **Enter** to open it. Press **Esc** or switch to another window to dismiss quick search.
 
-In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
+Under **Settings → Startup → Launch shortcut**, click the shortcut field and press a combination such as **Ctrl+Alt+K**. Press **Esc** to cancel recording. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset to Ctrl+Shift+K** to restore the default.
 
-Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Use the gear in quick search to open Settings in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing the full window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** under **Settings → Startup** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 

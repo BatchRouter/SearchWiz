@@ -40,10 +40,18 @@ const TRAY_MESSAGE: u32 = WM_APP + 1;
 const CHANGE_SHORTCUT: u32 = WM_APP + 2;
 const STOP_RESIDENT: u32 = WM_APP + 3;
 const RETRY_ICON: usize = 1;
-const SHORTCUT_INPUT: &str = "searchwiz_shortcut_input";
 const MENU_SEARCH: usize = 1;
 const MENU_OPEN: usize = 2;
 const MENU_QUIT: usize = 3;
+
+/// Requests from the app to the notification thread, which owns the hotkey.
+enum Change {
+    Set(Shortcut),
+    /// Release the hotkey while the user records a new one, so the keys
+    /// reach the recorder instead of opening quick search.
+    Suspend,
+    Resume,
+}
 
 enum Event {
     QuickSearch { from_tray: bool },
@@ -59,19 +67,14 @@ pub(super) struct Resident {
     _instance: Instance,
     events: Receiver<Event>,
     context: Arc<Mutex<Option<egui::Context>>>,
-    changes: Sender<Shortcut>,
+    changes: Sender<Change>,
     quitting: bool,
     hide_after_first_paint: bool,
     shortcut: Shortcut,
     shortcut_error: Option<String>,
     shortcut_pending: bool,
-    shortcut_edit: Option<ShortcutEdit>,
+    recorder: wiz_ui::settings::ShortcutRecorder,
     icon_ready: bool,
-}
-
-struct ShortcutEdit {
-    text: String,
-    request_focus: bool,
 }
 
 /// Returns None after handing the launch request to the existing session resident.
@@ -105,7 +108,7 @@ pub(super) fn launch(launch: &Launch) -> io::Result<Option<Resident>> {
         shortcut: Shortcut::DEFAULT,
         shortcut_error: None,
         shortcut_pending: false,
-        shortcut_edit: None,
+        recorder: Default::default(),
         icon_ready: false,
     }))
 }
@@ -119,21 +122,28 @@ impl Resident {
         context.request_repaint();
     }
 
-    fn set_shortcut(&mut self, shortcut: Shortcut) {
-        self.shortcut_pending = self.changes.send(shortcut).is_ok()
+    fn change(&mut self, change: Change) -> bool {
+        let sent = self.changes.send(change).is_ok()
             && unsafe { PostMessageW(self.hwnd as HWND, CHANGE_SHORTCUT, 0, 0) } != 0;
-        if !self.shortcut_pending {
+        if !sent {
             self.shortcut_error = Some("The notification icon is unavailable.".into());
         }
+        sent
     }
 
-    fn finish_shortcut_edit(&mut self, context: &egui::Context) {
-        if self.shortcut_edit.take().is_some() {
-            context.memory_mut(|memory| {
-                if let Some(focused) = memory.focused() {
-                    memory.surrender_focus(focused);
-                }
-            });
+    pub(super) fn is_recording(&self) -> bool {
+        self.recorder.is_recording()
+    }
+
+    fn set_shortcut(&mut self, shortcut: Shortcut) {
+        self.shortcut_pending = self.change(Change::Set(shortcut));
+    }
+
+    /// Stop an unfinished recording and restore the current shortcut.
+    pub(super) fn finish_shortcut_edit(&mut self) {
+        if self.recorder.is_recording() {
+            self.recorder.cancel();
+            self.change(Change::Resume);
         }
     }
 }
@@ -230,7 +240,7 @@ struct Native {
     icon: NOTIFYICONDATAW,
     taskbar_created: u32,
     events: Sender<Event>,
-    changes: Receiver<Shortcut>,
+    changes: Receiver<Change>,
     context: Arc<Mutex<Option<egui::Context>>>,
     path: PathBuf,
     registered: Cell<Option<i32>>,
@@ -242,7 +252,7 @@ fn run_native(
     path: PathBuf,
     ready: mpsc::SyncSender<io::Result<usize>>,
     events: Sender<Event>,
-    changes: Receiver<Shortcut>,
+    changes: Receiver<Change>,
     context: Arc<Mutex<Option<egui::Context>>>,
 ) {
     let module = unsafe { GetModuleHandleW(null()) };
@@ -427,6 +437,12 @@ impl Native {
         Ok(())
     }
 
+    fn suspend(&self) {
+        if let Some(id) = self.registered.take() {
+            unsafe { UnregisterHotKey(self.hwnd, id) };
+        }
+    }
+
     fn save_shortcut(&self, shortcut: Shortcut) -> io::Result<()> {
         shortcut
             .save(&self.path)
@@ -519,12 +535,30 @@ unsafe extern "system" fn window_message(
                 return 1;
             }
             CHANGE_SHORTCUT => {
-                while let Ok(shortcut) = state.changes.try_recv() {
-                    let error = state
-                        .register(shortcut, true)
-                        .err()
-                        .map(|error| error.to_string());
-                    state.send(Event::Shortcut(state.shortcut.get(), error));
+                while let Ok(change) = state.changes.try_recv() {
+                    match change {
+                        Change::Set(shortcut) => {
+                            let error = state
+                                .register(shortcut, true)
+                                .err()
+                                .map(|error| error.to_string());
+                            if error.is_some() && state.registered.get().is_none() {
+                                // A failed change during recording keeps the
+                                // previous shortcut working.
+                                let _ = state.register(state.shortcut.get(), false);
+                            }
+                            state.send(Event::Shortcut(state.shortcut.get(), error));
+                        }
+                        Change::Suspend => state.suspend(),
+                        Change::Resume => {
+                            if let Err(error) = state.register(state.shortcut.get(), false) {
+                                state.send(Event::Shortcut(
+                                    state.shortcut.get(),
+                                    Some(error.to_string()),
+                                ));
+                            }
+                        }
+                    }
                 }
                 return 0;
             }
@@ -570,7 +604,7 @@ impl SearchWiz {
                 Event::Shortcut(shortcut, error) => {
                     resident.shortcut = shortcut;
                     if error.is_none() {
-                        resident.finish_shortcut_edit(context);
+                        resident.finish_shortcut_edit();
                     }
                     resident.shortcut_error = error;
                     resident.shortcut_pending = false;
@@ -581,7 +615,7 @@ impl SearchWiz {
         let close_to_tray =
             context.input(|input| input.viewport().close_requested()) && resident.icon_ready;
         if close_to_tray {
-            resident.finish_shortcut_edit(context);
+            resident.finish_shortcut_edit();
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         // Eframe shows the root after its initial Glow frame regardless of its
@@ -594,7 +628,9 @@ impl SearchWiz {
         }
         match activation {
             Some(Event::QuickSearch { from_tray }) => {
-                self.quick_search.open(&self.query, from_tray);
+                if self.quick_search.open(&self.query, from_tray) && self.result_kind.is_some() {
+                    self.schedule_search(std::time::Duration::ZERO);
+                }
             }
             Some(Event::Open(query)) => self.reveal_desktop(context, query),
             _ => {}
@@ -606,9 +642,9 @@ impl SearchWiz {
         let Some(resident) = &mut self.tray else {
             return;
         };
-        self.quick_search.dismiss(context);
-        resident.finish_shortcut_edit(context);
+        resident.finish_shortcut_edit();
         resident.hide_after_first_paint = false;
+        self.dismiss_quick_search(context);
         use egui::ViewportCommand as Command;
         context.send_viewport_cmd(Command::Visible(true));
         context.send_viewport_cmd(Command::Minimized(false));
@@ -622,103 +658,75 @@ impl SearchWiz {
         self.focus_query = true;
     }
 
-    pub(super) fn tray_shortcut(&mut self, ui: &mut egui::Ui) {
+    /// The Launch shortcut card: click the field, press the keys, done.
+    pub(super) fn launch_shortcut(&mut self, ui: &mut egui::Ui) {
+        use wiz_ui::settings::{Recording, settings_card, shortcut_recorder};
         let warning = egui::Color32::from_rgb(246, 180, 95);
-        let Some(resident) = &mut self.tray else {
-            if let Some(error) = &self.tray_error {
-                ui.colored_label(
-                    warning,
-                    format!("Could not start the notification icon. {error}"),
-                );
-            }
-            return;
-        };
-        ui.label(egui::RichText::new("Global shortcut").strong());
-        if let Some(editor) = &mut resident.shortcut_edit {
-            let enabled = !resident.shortcut_pending;
-            let edit = ui
-                .add_enabled_ui(enabled, |ui| {
-                    wiz_ui::text_edit(ui, &mut editor.text)
-                        .id(egui::Id::new(SHORTCUT_INPUT))
-                        .desired_width(150.0)
-                        .hint_text("Ctrl+Shift+K")
-                        .show(ui)
-                })
-                .inner;
-            let mut state = edit.state;
-            let edit = edit.response;
-            edit.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::TextEdit,
-                    enabled,
-                    "Shortcut combination",
-                )
-            });
-            if std::mem::take(&mut editor.request_focus) {
-                edit.request_focus();
-                state
-                    .cursor
-                    .set_char_range(Some(egui::text::CCursorRange::two(
-                        egui::text::CCursor::new(0),
-                        egui::text::CCursor::new(editor.text.chars().count()),
-                    )));
-                state.store(ui.ctx(), edit.id);
-            }
-            let mut save =
-                edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let mut cancel = false;
-            ui.horizontal_wrapped(|ui| {
-                save |= ui
-                    .add_enabled(enabled, egui::Button::new("Save shortcut"))
-                    .clicked();
-                cancel = ui
-                    .add_enabled(enabled, egui::Button::new("Cancel"))
-                    .clicked();
-            });
-            if cancel {
-                resident.finish_shortcut_edit(ui.ctx());
-                resident.shortcut_error = None;
-                ui.ctx().request_repaint();
-            } else if enabled && save {
-                if let Some(shortcut) = Shortcut::parse(&editor.text) {
-                    resident.set_shortcut(shortcut);
-                } else {
-                    resident.shortcut_error = Some(
-                        "Enter a combination such as Ctrl+Alt+K. Use Ctrl or Alt with a letter, number, function or navigation key.".into(),
+        settings_card(
+            ui,
+            "Launch shortcut",
+            Some("Opens quick search from any app. Click the field, then press the new keys."),
+            |ui| {
+                let Some(resident) = &mut self.tray else {
+                    if let Some(error) = &self.tray_error {
+                        ui.colored_label(
+                            warning,
+                            format!("Could not start the notification icon. {error}"),
+                        );
+                    } else {
+                        ui.label("The launch shortcut is unavailable for this profile.");
+                    }
+                    return;
+                };
+                ui.horizontal(|ui| {
+                    let current = resident.shortcut.to_string();
+                    let enabled = !resident.shortcut_pending;
+                    match shortcut_recorder(ui, &mut resident.recorder, &current, enabled) {
+                        Some(Recording::Started) => {
+                            resident.shortcut_error = None;
+                            if !resident.change(Change::Suspend) {
+                                resident.recorder.cancel();
+                            }
+                        }
+                        Some(Recording::Recorded(recorded)) => {
+                            match Shortcut::from_recording(&recorded) {
+                                Some(shortcut) => resident.set_shortcut(shortcut),
+                                None => {
+                                    resident.change(Change::Resume);
+                                    resident.shortcut_error = Some(format!(
+                                        "{} can't be a launch shortcut. Use Ctrl or Alt with a letter, number, function key, Space or a navigation key.",
+                                        wiz_ui::settings::format_shortcut(&recorded)
+                                    ));
+                                }
+                            }
+                        }
+                        Some(Recording::Cancelled) => {
+                            resident.change(Change::Resume);
+                        }
+                        None => {}
+                    }
+                    if resident.shortcut_pending {
+                        ui.spinner();
+                    } else if resident.shortcut != Shortcut::DEFAULT
+                        && !resident.recorder.is_recording()
+                        && ui
+                            .button(format!("Reset to {}", Shortcut::DEFAULT))
+                            .clicked()
+                    {
+                        resident.set_shortcut(Shortcut::DEFAULT);
+                    }
+                });
+                if resident.recorder.is_recording() {
+                    ui.label(
+                        egui::RichText::new("Press Escape to keep the current shortcut.")
+                            .small()
+                            .color(wiz_ui::MUTED),
                     );
                 }
-            }
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(resident.shortcut.to_string());
-                if ui
-                    .add_enabled(
-                        !resident.shortcut_pending,
-                        egui::Button::new("Change shortcut"),
-                    )
-                    .clicked()
-                {
-                    resident.shortcut_error = None;
-                    resident.shortcut_edit = Some(ShortcutEdit {
-                        text: resident.shortcut.to_string(),
-                        request_focus: true,
-                    });
-                    ui.ctx().request_repaint();
-                    return;
+                if let Some(error) = &resident.shortcut_error {
+                    ui.colored_label(warning, error);
                 }
-                if ui
-                    .add_enabled(
-                        !resident.shortcut_pending,
-                        egui::Button::new("Reset shortcut"),
-                    )
-                    .clicked()
-                {
-                    resident.set_shortcut(Shortcut::DEFAULT);
-                }
-            });
-        }
-        if let Some(error) = &resident.shortcut_error {
-            ui.colored_label(warning, error);
-        }
+            },
+        );
     }
 }

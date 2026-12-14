@@ -3999,12 +3999,12 @@ dependencies = [
 [[package]]
 name = "wiz-mounts"
 version = "0.1.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=2071864183df764f80cb81b3ecacfc5a7546428d#2071864183df764f80cb81b3ecacfc5a7546428d"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=8d3eef315a2ce2290914d4a3a4e3bb9397371275#8d3eef315a2ce2290914d4a3a4e3bb9397371275"
 
 [[package]]
 name = "wiz-ui"
 version = "0.1.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=2071864183df764f80cb81b3ecacfc5a7546428d#2071864183df764f80cb81b3ecacfc5a7546428d"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=8d3eef315a2ce2290914d4a3a4e3bb9397371275#8d3eef315a2ce2290914d4a3a4e3bb9397371275"
 dependencies = [
  "egui",
 ]
