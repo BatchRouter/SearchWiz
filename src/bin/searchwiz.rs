@@ -68,10 +68,16 @@ fn main() -> std::process::ExitCode {
     };
     let background = matches!(launch, Launch::Background);
     #[cfg(windows)]
-    let (tray, tray_error) = match tray::launch(&launch) {
-        Ok(Some(tray)) => (Some(tray), None),
-        Ok(None) => return std::process::ExitCode::SUCCESS,
-        Err(error) => (None, Some(error.to_string())),
+    let (tray, tray_error) = if service::has_state_dir_override() {
+        // The Windows tray is shared with older FindWiz installations. Forwarding
+        // an isolated query there would search the default user's index.
+        (None, None)
+    } else {
+        match tray::launch(&launch) {
+            Ok(Some(tray)) => (Some(tray), None),
+            Ok(None) => return std::process::ExitCode::SUCCESS,
+            Err(error) => (None, Some(error.to_string())),
+        }
     };
     #[cfg(windows)]
     let resident = tray.is_some();
