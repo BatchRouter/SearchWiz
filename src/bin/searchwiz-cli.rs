@@ -16,7 +16,8 @@ Usage: searchwiz-cli [--json] [--state-dir DIR] COMMAND
 
   index DIR [DIR ...]        Choose roots and build the index
   rebuild                    Refresh the index for the saved roots
-  search QUERY [--limit N]   Search the current index (default limit: 100)
+  search QUERY [--limit N] [--kind file|folder]
+                             Search the current index (default limit: 100)
   roots [suggested]          Show configured roots or suggested folders
   status                     Show counts and background-service state
   storage show               Show where the index is stored
@@ -40,6 +41,7 @@ Pass -- before arguments that start with a hyphen.";
 struct Options {
     state: Option<PathBuf>,
     limit: Option<usize>,
+    kind: Option<EntryKind>,
     args: Vec<OsString>,
     default_storage: bool,
     progress: bool,
@@ -133,6 +135,16 @@ fn parse(args: Vec<OsString>) -> Result<Options, ServiceError> {
                     options.limit = Some(limit);
                     continue;
                 }
+                Some("--kind") => {
+                    options.kind = Some(
+                        match args.next().as_deref().and_then(|kind| kind.to_str()) {
+                            Some("file") => EntryKind::File,
+                            Some("folder") => EntryKind::Directory,
+                            _ => return Err("--kind requires file or folder".into()),
+                        },
+                    );
+                    continue;
+                }
                 Some("--default") => {
                     options.default_storage = true;
                     continue;
@@ -173,6 +185,9 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
     if options.limit.is_some() && command != "search" {
         return Err("--limit is only for search".into());
     }
+    if options.kind.is_some() && command != "search" {
+        return Err("--kind is only for search".into());
+    }
     if options.progress && !matches!(command, "index" | "rebuild") {
         return Err("--progress is only for index and rebuild".into());
     }
@@ -208,7 +223,13 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
             let query = args[0]
                 .to_str()
                 .ok_or("Search queries must be valid Unicode text.")?;
-            search(&dir, query, options.limit.unwrap_or(100))?
+            search(
+                &dir,
+                query,
+                options.limit.unwrap_or(100),
+                options.kind,
+                &cancel,
+            )?
         }
         "roots" if args.is_empty() => roots(&service::load_settings(&dir)?.roots),
         "roots" if args.len() == 1 && args[0] == "suggested" => roots(&service::suggested_roots()),
@@ -354,10 +375,16 @@ fn report(report: RebuildReport) -> Output {
     }
 }
 
-fn search(dir: &Path, query: &str, limit: usize) -> Result<Output, ServiceError> {
+fn search(
+    dir: &Path,
+    query: &str,
+    limit: usize,
+    kind: Option<EntryKind>,
+    cancel: &AtomicBool,
+) -> Result<Output, ServiceError> {
     let db = service::configured_db_path(dir)?;
     let hits = if db.try_exists()? {
-        Index::open_read_only(&db)?.search(query, limit)?
+        Index::open_read_only(&db)?.search_kind_cancellable(query, limit, cancel, kind)?
     } else {
         Vec::new()
     };
@@ -481,12 +508,15 @@ mod tests {
     #[test]
     fn options_work_before_or_after_the_command_and_respect_literal_arguments() {
         let options = parse(
-            ["--json", "search", "--limit", "3", "--", "-target"]
-                .map(Into::into)
-                .to_vec(),
+            [
+                "--json", "--kind", "file", "search", "--limit", "3", "--", "-target",
+            ]
+            .map(Into::into)
+            .to_vec(),
         )
         .unwrap();
         assert_eq!(options.limit, Some(3));
+        assert_eq!(options.kind, Some(EntryKind::File));
         assert_eq!(options.args, ["search", "-target"]);
         assert!(
             parse(
@@ -502,7 +532,7 @@ mod tests {
     fn searching_an_empty_state_does_not_create_the_database() {
         let temp = tempfile::tempdir().unwrap();
         let state = temp.path().join("not-created");
-        let output = search(&state, "sample", 3).unwrap();
+        let output = search(&state, "sample", 3, None, &AtomicBool::new(false)).unwrap();
         assert_eq!(output.data, json!({"results": []}));
         assert!(!state.exists());
     }

@@ -120,6 +120,7 @@ Use `searchwiz-cli` or its shortcut `srw`. Both commands use the same local inde
 srw index "$HOME/Documents" "$HOME/Pictures"
 srw search "project brief"
 srw --json search "report"
+srw search "report" --kind file
 srw status
 ```
 
@@ -128,7 +129,7 @@ srw status
 | Command | Action |
 | --- | --- |
 | `index <folder> [more folders…]` | Save the folders to search and build the index. |
-| `search <query> [--limit N]` | Print up to 100 matching paths by default. Use `--json` for structured output. |
+| `search <query> [--limit N] [--kind file\|folder]` | Print up to 100 matching paths by default. Use `--kind` to restrict the result and `--json` for structured output. A matching folder has `"kind":"directory"` in JSON. |
 | `roots` or `roots suggested` | Show the current folders or suggested folders. |
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
