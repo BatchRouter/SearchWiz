@@ -130,6 +130,18 @@
     page_referrer: "about:blank",
     ignore_referrer: true,
   };
+  const tagDefaults = {
+    ...pageContext,
+    send_page_view: false,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+    cookie_prefix: "wiz",
+    cookie_domain: "none",
+    cookie_path: "/",
+    cookie_expires: 90 * 24 * 60 * 60,
+    cookie_update: false,
+    cookie_flags: "SameSite=Lax;Secure",
+  };
 
   function send(name, fields) {
     if (!mayCollect()) return;
@@ -147,40 +159,32 @@
     if (!tagRequested) {
       tagRequested = true;
       window[layerName] = [];
-      const tag = document.createElement("script");
-      tag.async = true;
-      tag.referrerPolicy = "no-referrer";
-      tag.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}&l=${layerName}`;
-      tag.addEventListener("load", () => {
-        tagLoaded = true;
-        startCollection();
-      }, { once: true });
-      document.head.append(tag);
-    }
-    if (!tagLoaded) return;
-    if (!tagConfigured) {
-      tagConfigured = true;
+      // The loader may initialize its destination before the load event.
       gtag("consent", "default", {
-        analytics_storage: "granted",
+        analytics_storage: "denied",
         ad_storage: "denied",
         ad_user_data: "denied",
         ad_personalization: "denied",
       });
       gtag("set", "ads_data_redaction", true);
       gtag("set", "url_passthrough", false);
+      gtag("set", tagDefaults);
+      const tag = document.createElement("script");
+      tag.async = true;
+      tag.referrerPolicy = "no-referrer";
+      tag.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}&l=${layerName}`;
+      tag.addEventListener("load", () => {
+        tagLoaded = true;
+        refresh();
+      }, { once: true });
+      document.head.append(tag);
+    }
+    if (!tagLoaded) return;
+    if (!tagConfigured) {
+      tagConfigured = true;
+      gtag("consent", "update", { analytics_storage: "granted" });
       gtag("js", new Date());
-      gtag("config", measurementId, {
-        ...pageContext,
-        send_page_view: false,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false,
-        cookie_prefix: "wiz",
-        cookie_domain: "none",
-        cookie_path: "/",
-        cookie_expires: 90 * 24 * 60 * 60,
-        cookie_update: false,
-        cookie_flags: "SameSite=Lax;Secure",
-      });
+      gtag("config", measurementId, tagDefaults);
     }
     if (!pageViewSent) {
       pageViewSent = true;
@@ -357,8 +361,9 @@
 
   function refresh() {
     const offered = available();
-    window[disableFlag] = !mayCollect();
-    if (window[disableFlag]) pendingActions.length = 0;
+    const accepted = mayCollect();
+    window[disableFlag] = !accepted || !tagLoaded;
+    if (!accepted) pendingActions.length = 0;
     openButton.hidden = !offered;
     if (!offered && settingsOpen) closeSettings();
     prompt.hidden = !offered || choice !== null || settingsOpen;
