@@ -15,6 +15,10 @@
   for (const [name, key] of productByName) {
     if (name !== "DocWiz") routes.set(`/DocWiz/${key}/`, name);
   }
+  for (const name of ["FileWiz", "KeyWiz", "ShellWiz"]) {
+    routes.set("/" + name + "/", name);
+    productByName.set(name, name.toLowerCase());
+  }
   routes.set("/CopyWiz/research.html", "CopyWiz");
   for (const route of [
     "/ZipWiz/research/",
