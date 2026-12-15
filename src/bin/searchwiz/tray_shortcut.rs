@@ -28,7 +28,7 @@ const SPECIAL_KEYS: [(u16, &str); 11] = [
     (VK_RIGHT, "Right"),
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Shortcut {
     pub(super) modifiers: u32,
     pub(super) key: u32,
@@ -40,32 +40,49 @@ impl Shortcut {
         key: b'K' as u32,
     };
 
-    pub(super) fn parse(text: &str) -> Option<Self> {
-        let (modifiers, key) = text.rsplit_once('+')?;
-        let name = key.trim().to_ascii_uppercase();
-        let key = match name.as_bytes() {
-            [key @ (b'A'..=b'Z' | b'0'..=b'9')] => u16::from(*key),
-            [b'F', ..] => VK_F1.checked_add(name[1..].parse::<u16>().ok()?.checked_sub(1)?)?,
+    /// Convert a recorded key combination. Returns `None` for keys a global
+    /// shortcut cannot use or a combination without Ctrl or Alt.
+    pub(super) fn from_recording(recorded: &eframe::egui::KeyboardShortcut) -> Option<Self> {
+        use eframe::egui::Key;
+        let key = recorded.logical_key;
+        let code = match key {
+            Key::Space => VK_SPACE,
+            Key::Insert => VK_INSERT,
+            Key::Delete => VK_DELETE,
+            Key::Home => VK_HOME,
+            Key::End => VK_END,
+            Key::PageUp => VK_PRIOR,
+            Key::PageDown => VK_NEXT,
+            Key::ArrowUp => VK_UP,
+            Key::ArrowDown => VK_DOWN,
+            Key::ArrowLeft => VK_LEFT,
+            Key::ArrowRight => VK_RIGHT,
             _ => {
-                SPECIAL_KEYS
-                    .iter()
-                    .find(|(_, label)| name.eq_ignore_ascii_case(label))?
-                    .0
+                let name = key.name();
+                match name.as_bytes() {
+                    [letter @ b'A'..=b'Z'] => u16::from(*letter),
+                    [digit @ b'0'..=b'9'] => u16::from(*digit),
+                    [b'F', ..] => {
+                        VK_F1.checked_add(name[1..].parse::<u16>().ok()?.checked_sub(1)?)?
+                    }
+                    _ => return None,
+                }
             }
         };
+        let modifiers = recorded.modifiers;
         let mut flags = 0;
-        for modifier in modifiers.split('+') {
-            let &(flag, _) = MODIFIERS
-                .iter()
-                .find(|(_, label)| modifier.trim().eq_ignore_ascii_case(label))?;
-            if flags & flag != 0 {
-                return None;
-            }
-            flags |= flag;
+        if modifiers.ctrl {
+            flags |= MOD_CONTROL;
+        }
+        if modifiers.alt {
+            flags |= MOD_ALT;
+        }
+        if modifiers.shift {
+            flags |= MOD_SHIFT;
         }
         let shortcut = Self {
             modifiers: flags,
-            key: key.into(),
+            key: code.into(),
         };
         shortcut.valid().then_some(shortcut)
     }
@@ -118,5 +135,35 @@ impl fmt::Display for Shortcut {
             }
         }
         out.write_str(&self.key_name().ok_or(fmt::Error)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+
+    #[test]
+    fn recorded_combinations_map_to_virtual_keys() {
+        let record =
+            |modifiers, key| Shortcut::from_recording(&KeyboardShortcut::new(modifiers, key));
+        assert_eq!(
+            record(Modifiers::CTRL | Modifiers::SHIFT, Key::K),
+            Some(Shortcut::DEFAULT)
+        );
+        let alt_f5 = record(Modifiers::ALT, Key::F5).unwrap();
+        assert_eq!(alt_f5.to_string(), "Alt+F5");
+        assert_eq!(
+            record(Modifiers::CTRL | Modifiers::ALT, Key::Num7)
+                .unwrap()
+                .to_string(),
+            "Ctrl+Alt+7"
+        );
+        assert_eq!(
+            record(Modifiers::CTRL, Key::PageDown).unwrap().to_string(),
+            "Ctrl+Page Down"
+        );
+        assert_eq!(record(Modifiers::SHIFT, Key::K), None);
+        assert_eq!(record(Modifiers::CTRL, Key::Escape), None);
     }
 }

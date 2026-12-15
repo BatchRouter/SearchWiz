@@ -12,7 +12,7 @@ use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
 use super::{SearchWiz, SourceSelection, matches_drive};
 
-use wiz_ui::{Button, Header, Icon, Product};
+use wiz_ui::{Button, Header, Icon, Product, theme};
 
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
 const SEARCH_ID: &str = "searchwiz_query";
@@ -54,6 +54,12 @@ struct SourceOptions<'a> {
 
 impl SearchWiz {
     pub(super) fn show(&mut self, root_ui: &mut Ui, context: &egui::Context) {
+        if self.preferences.is_none()
+            && !self.picker_open
+            && context.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Comma))
+        {
+            self.open_preferences();
+        }
         let palette = wiz_ui::palette(context);
         let keyboard_action = if self.preferences.is_none() && self.has_index_scope() {
             self.keyboard(context)
@@ -166,11 +172,8 @@ impl SearchWiz {
         Header::new(Product::SearchWiz).show_inside(root_ui, |bar| {
             bar.trailing(|ui| {
                 if ui
-                    .add_enabled(
-                        !self.picker_open,
-                        Button::secondary(Icon::Settings, "Settings"),
-                    )
-                    .on_hover_text("Manage search sources and startup")
+                    .add_enabled(!self.picker_open, Button::quiet(Icon::Settings, "Settings"))
+                    .on_hover_text("Settings (Ctrl+, / Cmd+,)")
                     .clicked()
                 {
                     self.open_preferences();
@@ -534,13 +537,19 @@ impl SearchWiz {
     }
 
     fn show_preferences(&mut self, context: &egui::Context) {
+        // Escape while recording a shortcut cancels the recording only.
+        let recording = self.shortcut_recording();
+        let screen = context.content_rect();
+        let size = vec2(
+            (screen.width() - 56.0).clamp(420.0, 880.0),
+            (screen.height() - 56.0).clamp(320.0, 640.0),
+        );
         let response = egui::Modal::new(Id::new("searchwiz_settings"))
             .frame(card().inner_margin(Margin::same(18)))
             .show(context, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height((context.content_rect().height() - 52.0).max(100.0))
-                    .show(ui, |ui| self.preferences_content(ui))
-                    .inner
+                ui.set_width(size.x);
+                ui.set_height(size.y);
+                self.preferences_content(ui)
             });
         match response.inner {
             Some(SettingsAction::Close) => self.close_preferences(),
@@ -554,7 +563,12 @@ impl SearchWiz {
             }
             Some(SettingsAction::Save(settings)) => self.save_settings(settings),
             Some(SettingsAction::SetLogin(enabled)) => self.set_login(enabled),
-            None if response.should_close() && !self.picker_open && !self.settings_pending => {
+            None if response.should_close()
+                && !recording
+                && !self.shortcut_recording()
+                && !self.picker_open
+                && !self.settings_pending =>
+            {
                 self.close_preferences();
             }
             None => {}
@@ -562,8 +576,6 @@ impl SearchWiz {
     }
 
     fn preferences_content(&mut self, ui: &mut Ui) -> Option<SettingsAction> {
-        let prefs = self.preferences.as_mut()?;
-        ui.set_width((ui.ctx().content_rect().width() - 70.0).clamp(360.0, 620.0));
         let mut action = None;
         ui.horizontal(|ui| {
             ui.label(wiz_ui::fonts::heading(ui.ctx(), "Settings").size(22.0));
@@ -571,7 +583,7 @@ impl SearchWiz {
                 if ui
                     .add_enabled(
                         !self.picker_open && !self.settings_pending,
-                        egui::Button::new("Close"),
+                        Button::quiet(Icon::Close, "Close"),
                     )
                     .clicked()
                 {
@@ -579,58 +591,29 @@ impl SearchWiz {
                 }
             });
         });
-        ui.add_space(5.0);
-        ui.label(RichText::new("Search sources").strong());
-        let source_action = ui
-            .add_enabled_ui(!self.settings_pending, |ui| {
-                source_controls(
-                    ui,
-                    &mut prefs.sources,
-                    SourceOptions {
-                        drives: self.drives.as_deref(),
-                        suggested: &self.suggested,
-                        unavailable: &self.unavailable_sources,
-                        picker_open: self.picker_open,
-                        show_drive_paths: cfg!(windows),
-                    },
-                    |ui, root| {
-                        #[cfg(windows)]
-                        windows_search_controls(
-                            ui,
-                            root,
-                            &prefs.windows_search,
-                            &mut prefs.windows_pending,
-                            &self.workers,
-                        );
-                        #[cfg(not(windows))]
-                        let _ = (ui, root);
-                    },
-                )
+        ui.add_space(6.0);
+        // Leave room for the status line and the save button.
+        let footer = wiz_ui::CONTROL_HEIGHT * 2.0 + 24.0;
+        let body = vec2(
+            ui.available_width(),
+            (ui.available_height() - footer).max(160.0),
+        );
+        let mut nav = std::mem::take(&mut self.preferences.as_mut()?.nav);
+        let page_action = ui
+            .allocate_ui_with_layout(body, Layout::top_down(Align::Min), |ui| {
+                wiz_ui::settings::settings_view(ui, &mut nav, &SETTINGS_PAGES, |ui, page| {
+                    self.settings_page(ui, page)
+                })
+                .flatten()
             })
             .inner;
-        if let Some(source_action) = source_action {
-            action = Some(SettingsAction::Sources(source_action));
+        if let Some(prefs) = &mut self.preferences {
+            prefs.nav = nav;
         }
-        #[cfg(windows)]
-        if !prefs.sources.roots.is_empty() {
-            let palette = wiz_ui::palette(ui.ctx());
-            ui.label(
-                RichText::new("Windows Search uses its own index and decides when files appear.")
-                    .color(palette.muted)
-                    .small(),
-            );
+        if page_action.is_some() {
+            action = page_action;
         }
         ui.separator();
-        let draft = self.preferences.as_ref()?.index_directory.as_deref();
-        if let Some(storage_action) = self.index_storage_controls(ui, draft) {
-            action = Some(SettingsAction::Storage(storage_action));
-        }
-        ui.separator();
-        if let Some(enabled) = self.login_controls(ui) {
-            action = Some(SettingsAction::SetLogin(enabled));
-        }
-        #[cfg(windows)]
-        self.tray_shortcut(ui);
         if self.settings_pending {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -639,7 +622,6 @@ impl SearchWiz {
         } else if let Some(error) = &self.error {
             ui.colored_label(AMBER, error);
         }
-        ui.add_space(3.0);
         let prefs = self.preferences.as_ref()?;
         let roots = &prefs.sources.roots;
         let sources_changed = self.settings.roots != *roots;
@@ -650,7 +632,13 @@ impl SearchWiz {
             (true, false) if roots.is_empty() => "Clear index",
             _ => "Save sources",
         };
-        if ui
+        if !(sources_changed || storage_changed) && !self.settings_pending {
+            ui.label(
+                RichText::new("Shortcut, startup, and appearance changes apply right away.")
+                    .small()
+                    .color(wiz_ui::palette(ui.ctx()).muted),
+            );
+        } else if ui
             .add_enabled(
                 (sources_changed || storage_changed)
                     && !self.settings_pending
@@ -668,6 +656,133 @@ impl SearchWiz {
         action
     }
 
+    fn settings_page(&mut self, ui: &mut Ui, page: &str) -> Option<SettingsAction> {
+        use wiz_ui::settings::settings_card;
+        let action;
+        match page {
+            "sources" => {
+                let prefs = self.preferences.as_mut()?;
+                let source_action = ui
+                    .add_enabled_ui(!self.settings_pending, |ui| {
+                        source_controls(
+                            ui,
+                            &mut prefs.sources,
+                            SourceOptions {
+                                drives: self.drives.as_deref(),
+                                suggested: &self.suggested,
+                                unavailable: &self.unavailable_sources,
+                                picker_open: self.picker_open,
+                                show_drive_paths: cfg!(windows),
+                            },
+                            |ui, root| {
+                                #[cfg(windows)]
+                                windows_search_controls(
+                                    ui,
+                                    root,
+                                    &prefs.windows_search,
+                                    &mut prefs.windows_pending,
+                                    &self.workers,
+                                );
+                                #[cfg(not(windows))]
+                                let _ = (ui, root);
+                            },
+                        )
+                    })
+                    .inner;
+                action = source_action.map(SettingsAction::Sources);
+                #[cfg(windows)]
+                if !prefs.sources.roots.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "Windows Search uses its own index and decides when files appear.",
+                        )
+                        .color(wiz_ui::palette(ui.ctx()).muted)
+                        .small(),
+                    );
+                }
+            }
+            "storage" => {
+                let draft = self.preferences.as_ref()?.index_directory.clone();
+                action = settings_card(
+                    ui,
+                    "Index location",
+                    Some("Where SearchWiz keeps its index. Moving it compacts the index and checks the copy first."),
+                    |ui| self.index_storage_controls(ui, draft.as_deref()),
+                )
+                .map(SettingsAction::Storage);
+            }
+            "launch" => {
+                #[cfg(windows)]
+                self.launch_shortcut(ui);
+                let (title, description) = if cfg!(windows) {
+                    (
+                        "Start at sign-in",
+                        "Keeps SearchWiz in the notification area so quick search and live updates are ready.",
+                    )
+                } else {
+                    (
+                        "Background indexing",
+                        "Keeps the index up to date after you sign in, without opening the window.",
+                    )
+                };
+                action = settings_card(ui, title, Some(description), |ui| self.login_controls(ui))
+                    .map(SettingsAction::SetLogin);
+            }
+            "appearance" => {
+                let prefs = self.preferences.as_mut()?;
+                settings_card(
+                    ui,
+                    "Shared palette",
+                    Some(
+                        "Choose one color palette for the Wiz suite, or use each app's own colors.",
+                    ),
+                    |ui| {
+                        let current = theme::selected(ui.ctx());
+                        let mut selected = current;
+                        wiz_ui::radio_value(ui, &mut selected, None, "Use app colors");
+                        let columns = ((ui.available_width() / 132.0).floor() as usize).clamp(1, 4);
+                        let column_width =
+                            (ui.available_width() / columns as f32 - 12.0).clamp(44.0, 120.0);
+                        egui::Grid::new("shared_palette_choices")
+                            .num_columns(columns)
+                            .min_col_width(column_width)
+                            .max_col_width(column_width)
+                            .show(ui, |ui| {
+                                for (index, product) in Product::ALL.into_iter().enumerate() {
+                                    wiz_ui::radio_value(
+                                        ui,
+                                        &mut selected,
+                                        Some(product),
+                                        product.name(),
+                                    );
+                                    if (index + 1) % columns == 0 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        if selected != current {
+                            match theme::write(selected) {
+                                Ok(()) => {
+                                    prefs.appearance_error = None;
+                                    theme::apply(ui.ctx(), Product::SearchWiz, selected);
+                                }
+                                Err(error) => {
+                                    prefs.appearance_error =
+                                        Some(format!("Could not save palette: {error}"));
+                                }
+                            }
+                        }
+                        if let Some(error) = &prefs.appearance_error {
+                            ui.colored_label(AMBER, error);
+                        }
+                    },
+                );
+                action = None;
+            }
+            _ => return None,
+        }
+        action
+    }
     fn apply_source_action(&mut self, action: SourceAction) {
         match action {
             SourceAction::PickFolder => self.pick_folder(FolderPicker::Source, None),
@@ -1201,6 +1316,57 @@ fn count(value: u64) -> String {
     }
     formatted
 }
+
+/// Settings pages, in sidebar order. Keywords let the sidebar search find
+/// settings by the words people use for them.
+const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 4] = [
+    wiz_ui::settings::SettingsPage {
+        id: "sources",
+        title: "Search sources",
+        keywords: &[
+            "drives",
+            "folders",
+            "shares",
+            "network",
+            "windows search",
+            "add",
+            "remove",
+        ],
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "storage",
+        title: "Index storage",
+        keywords: &["location", "move", "compact", "folder", "disk", "database"],
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "launch",
+        title: if cfg!(windows) {
+            "Launch and startup"
+        } else {
+            "Startup"
+        },
+        keywords: if cfg!(windows) {
+            &[
+                "launch shortcut",
+                "global shortcut",
+                "hotkey",
+                "keys",
+                "quick search",
+                "sign in",
+                "login",
+                "startup",
+                "notification",
+            ]
+        } else {
+            &["sign in", "login", "startup", "background"]
+        },
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "appearance",
+        title: "Appearance",
+        keywords: &["theme", "palette", "colors", "colours", "shellwiz"],
+    },
+];
 
 fn glyph(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
     wiz_ui::icons::paint(ui.painter(), rect, icon, color, color);
