@@ -156,3 +156,9 @@ h2 { font-size: clamp(2rem, 4vw, 3.55rem); letter-spacing: -.045em; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+.workflow-intro { min-width: 0; }
+.desktop-preview { margin: 1.5rem 0 0; }
+.desktop-preview img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .75rem; }
+.desktop-preview figcaption { margin-top: .65rem; color: var(--muted); font-size: .85rem; }
+.desktop-preview figcaption a { text-decoration: underline; text-underline-offset: .2em; }
