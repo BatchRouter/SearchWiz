@@ -14,6 +14,14 @@
   --wiz-gutter: clamp(1.125rem, 3.8vw, 3.5rem);
 }
 
+.wiz-chrome[data-wiz-product="shellwiz"] {
+  --wiz-chrome-bg: #111821;
+  --wiz-chrome-raised: #192532;
+  --wiz-chrome-line: #344658;
+  --wiz-chrome-muted: #b6c8d9;
+  --wiz-chrome-accent: #82c9ff;
+}
+
 .wiz-chrome[data-wiz-product="corewiz"] {
   --wiz-chrome-bg: #111821;
   --wiz-chrome-raised: #192532;
@@ -22,12 +30,28 @@
   --wiz-chrome-accent: #82c9ff;
 }
 
+.wiz-chrome[data-wiz-product="keywiz"] {
+  --wiz-chrome-bg: #171916;
+  --wiz-chrome-raised: #242720;
+  --wiz-chrome-line: #494637;
+  --wiz-chrome-muted: #cecbb8;
+  --wiz-chrome-accent: #f7d56f;
+}
+
 .wiz-chrome[data-wiz-product="startwiz"] {
   --wiz-chrome-bg: #171916;
   --wiz-chrome-raised: #242720;
   --wiz-chrome-line: #494637;
   --wiz-chrome-muted: #cecbb8;
   --wiz-chrome-accent: #f7d56f;
+}
+
+.wiz-chrome[data-wiz-product="filewiz"] {
+  --wiz-chrome-bg: #101818;
+  --wiz-chrome-raised: #172121;
+  --wiz-chrome-line: #2a3b35;
+  --wiz-chrome-muted: #a4b8af;
+  --wiz-chrome-accent: #78e7bb;
 }
 
 .wiz-chrome[data-wiz-product="spacewiz"] {

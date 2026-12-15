@@ -1,15 +1,6 @@
-<h1 align="center"><img src="assets/searchwiz.svg" width="48" height="48" alt=""><br>SearchWiz</h1>
-<p align="center">Find files or folders by the part of their name you remember, using a local index you control.</p>
-<p align="center">
-  <a href="#install"><strong>Install SearchWiz</strong></a>
-  · <a href="https://batchrouter.github.io/SearchWiz/#demo">Try filename search</a>
-  · <a href="#quick-start">Quick start</a>
-  · <a href="#the-wiz-family">The Wiz family</a>
-</p>
+<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> SearchWiz</h1>
 
-![The sample query project matches four names, including Project brief.pdf in Documents / Studio and project-cover.png in Pictures / Studio.](docs/media/readme.png)
-
-Type what you remember, such as **project**, and use the matching paths to tell a brief, a folder, and an image apart. Search from the desktop app or run the same query with `srw` on Windows, macOS, or Linux.
+Find that file or folder from the few letters you remember, with an index that stays on your computer.
 
 ## Install
 
@@ -23,23 +14,20 @@ Run this in Windows PowerShell 5.1 or PowerShell 7.
 irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex
 ```
 
-### Linux x64
+<a id="linux-x64"></a>
+<a id="macos-12-or-later"></a>
 
-Open a terminal with `curl`, `sh`, `tar`, and either `sha256sum` or `shasum`. The installer adds the launcher and installs the commands under `~/.local/bin`.
-
-```sh
-curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh
-```
-
-### macOS 12 or later
-
-Open Terminal on an Intel or Apple Silicon Mac with `curl` available. The installer puts SearchWiz in `~/Applications` and links the commands into `~/.local/bin`.
+### Linux x64 and macOS 12 or later
+Use Terminal with curl, sh, tar and a SHA-256 tool. On macOS, the script chooses Intel or Apple Silicon and places SearchWiz in ~/Applications. The commands go into ~/.local/bin.
 
 ```sh
 curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh
 ```
 
 The installers include the desktop app and the [command-line tool](#command-line). Read the [PowerShell installer](install.ps1) or [shell installer](install.sh).
+
+<details>
+<summary>All platform downloads and installer options</summary>
 
 ### Downloads
 
@@ -99,6 +87,20 @@ Compare the downloaded file’s SHA-256 hash with the entry for that filename in
 - **macOS.** SearchWiz requires macOS 12 or later. The app bundles are ad-hoc signed and ship without Apple notarization. For a Gatekeeper prompt, see [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445).
 
 </details>
+
+**Windows x64 · alternative with Scoop**
+
+```powershell
+scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/searchwiz.json
+```
+
+</details>
+
+[Website](https://batchrouter.github.io/SearchWiz/) · [Downloads](https://github.com/BatchRouter/SearchWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/searchwiz/) · [Contribute](CONTRIBUTING.md)
+
+![The sample query project matches four names, including Project brief.pdf in Documents / Studio and project-cover.png in Pictures / Studio.](docs/media/readme.png)
+
+Type what you remember, such as **project**, and use the matching paths to tell a brief, a folder, and an image apart. Search from the desktop app or run the same query with `srw` on Windows, macOS, or Linux. [Try filename search](https://batchrouter.github.io/SearchWiz/#demo).
 
 ## Quick start
 
@@ -206,7 +208,6 @@ Find installers and setup guides for the Wiz family at [StartWiz](https://batchr
 | [ZipWiz](https://batchrouter.github.io/ZipWiz/) | Creates and manages archives | `zipwiz` |
 | [McpWiz](https://batchrouter.github.io/McpWiz/) | Connects MCP clients to the Wiz tools | `mcpwiz` |
 | [CoreWiz](https://batchrouter.github.io/CoreWiz/) | Provides shared Rust components for the Wiz family | — |
-
 
 ## License
 
