@@ -1,7 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
-  <rect x="1" y="1" width="62" height="62" rx="14" fill="#1e242f"/>
-  <path d="M13 18h15M13 28h10M13 38h9" fill="none" stroke="#59bfa4" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="37" cy="28" r="13" fill="#23433f" stroke="#6fe2bd" stroke-width="5"/>
-  <path d="m47 38 7 9" fill="none" stroke="#6fe2bd" stroke-width="5" stroke-linecap="round"/>
-  <path d="M32 28h10" fill="none" stroke="#a8ebd4" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="searchwiz-tile" x1="6" y1="3" x2="53" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a0ecd3"/>
+      <stop offset=".52" stop-color="#6fe2bd"/>
+      <stop offset="1" stop-color="#62c5a6"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#searchwiz-tile)"/>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#fff" stroke-opacity=".33"/>
+  <g color="#11151c" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="27" cy="27" r="11"/>
+    <path d="m35 35 13 13"/>
+  </g>
 </svg>

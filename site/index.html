@@ -59,6 +59,7 @@
   }
   </script>
   <!-- /wiz:seo -->
+  <link rel="stylesheet" href="assets/evidence.css">
 </head>
 <body>
   <!-- wiz:header -->
@@ -194,6 +195,29 @@ srw --json search "report"</code></pre>
         <h2 id="research-title">Research and benchmarks</h2>
         <p>SearchWiz uses SQLite for incremental writes, atomic updates, and search results that stay available during a rebuild. The current index stores each parent path once and uses trigrams to narrow substring searches before checking the full filename.</p>
       </div>
+      <figure class="wiz-evidence" data-wiz-product="searchwiz" aria-labelledby="searchwiz-index-chart">
+        <figcaption>
+          <h3 id="searchwiz-index-chart">The index takes less space and less time to build</h3>
+          <p>Paired Windows 11 study of 500,001 synthetic entries. Shorter is better in both panels.</p>
+        </figcaption>
+        <div class="wiz-evidence-panels">
+          <div class="wiz-evidence-panel">
+            <p>Index size</p>
+            <dl class="wiz-evidence-rows">
+              <div class="wiz-evidence-row"><dt>FindWiz 0.2.2</dt><dd>248.6 MiB</dd><dd class="wiz-evidence-bar" style="--bar:99.44%" aria-hidden="true"></dd></div>
+              <div class="wiz-evidence-row" data-emphasis><dt>SearchWiz 0.3.0</dt><dd>131.0 MiB</dd><dd class="wiz-evidence-bar" style="--bar:52.4%" aria-hidden="true"></dd></div>
+            </dl>
+          </div>
+          <div class="wiz-evidence-panel">
+            <p>Build and persist</p>
+            <dl class="wiz-evidence-rows">
+              <div class="wiz-evidence-row"><dt>FindWiz 0.2.2</dt><dd>118.67 s</dd><dd class="wiz-evidence-bar" style="--bar:98.89%" aria-hidden="true"></dd></div>
+              <div class="wiz-evidence-row" data-emphasis><dt>SearchWiz 0.3.0</dt><dd>12.53 s</dd><dd class="wiz-evidence-bar" style="--bar:10.44%" aria-hidden="true"></dd></div>
+            </dl>
+          </div>
+        </div>
+        <p class="wiz-evidence-note">The test starts with prepared entries and excludes filesystem enumeration. The table includes the packed prototype and warm reopen times. <a href="https://github.com/BatchRouter/SearchWiz/blob/main/docs/performance.md#release-benchmarks">Benchmark method and limits</a></p>
+      </figure>
       <div class="benchmark-table" role="region" aria-labelledby="benchmark-caption" tabindex="0">
         <table>
           <caption id="benchmark-caption">Paired Windows 11 study with 500,001 synthetic entries</caption>
@@ -253,6 +277,10 @@ cargo build --locked --release --bin searchwiz --bin searchwiz-cli --bin srw</co
             <li><a href="https://batchrouter.github.io/WatchWiz/">WatchWiz</a></li>
             <li><a href="https://batchrouter.github.io/BenchWiz/">BenchWiz</a></li>
             <li><a href="https://batchrouter.github.io/DocWiz/">DocWiz</a></li>
+            <li><a href="https://batchrouter.github.io/ShellWiz/">ShellWiz</a></li>
+            <li><a href="https://batchrouter.github.io/FileWiz/">FileWiz</a></li>
+            <li><a href="https://batchrouter.github.io/KeyWiz/">KeyWiz</a></li>
+            <li><a href="https://batchrouter.github.io/DesignWiz/">DesignWiz</a></li>
           </ul>
         </nav>
         <nav class="wiz-project-links" aria-label="Project links">
