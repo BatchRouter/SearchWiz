@@ -32,7 +32,7 @@ name = "srw"
 path = "src/bin/srw.rs"
 
 [dependencies]
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "f0d560a65992b2117b7525a9a88bfa2523e6e41b", optional = true }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "31caf0b13e862febda55d096c22ebe06b8be3c0c", optional = true }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "functions", "hooks"] }
 cap-std = "4.0"
 cap-fs-ext = "4.0"

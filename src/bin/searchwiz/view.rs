@@ -71,8 +71,7 @@ impl SearchWiz {
             .frame(
                 Frame::new()
                     .fill(palette.panel)
-                    .stroke(Stroke::new(1.0_f32, palette.line))
-                    .inner_margin(Margin::symmetric(20, 10)),
+                    .inner_margin(Margin::symmetric(21, 11)),
             )
             .show_inside(root_ui, |ui| self.status(ui));
         self.header(root_ui);
