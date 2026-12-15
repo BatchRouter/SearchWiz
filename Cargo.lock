@@ -4003,10 +4003,12 @@ source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=f0d560a65992b2117b7
 
 [[package]]
 name = "wiz-ui"
-version = "0.2.1"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=f0d560a65992b2117b7525a9a88bfa2523e6e41b#f0d560a65992b2117b7525a9a88bfa2523e6e41b"
+version = "0.2.2"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=31caf0b13e862febda55d096c22ebe06b8be3c0c#31caf0b13e862febda55d096c22ebe06b8be3c0c"
 dependencies = [
  "egui",
+ "raw-window-handle",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

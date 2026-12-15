@@ -117,7 +117,7 @@ fn main() -> std::process::ExitCode {
         options,
         Box::new(move |creation| {
             Ok(Box::new(SearchWiz::new(
-                &creation.egui_ctx,
+                creation,
                 initial_query,
                 #[cfg(windows)]
                 tray,
@@ -182,6 +182,8 @@ struct Preferences {
 }
 
 struct SearchWiz {
+    #[cfg(windows)]
+    window_border: Option<wiz_ui::WindowBorder>,
     workers: Workers,
     directory: Option<PathBuf>,
     settings: Settings,
@@ -234,17 +236,20 @@ struct SearchWiz {
 
 impl SearchWiz {
     fn new(
-        context: &egui::Context,
+        creation: &eframe::CreationContext<'_>,
         query: String,
         #[cfg(windows)] tray: Option<tray::Resident>,
         #[cfg(windows)] tray_error: Option<String>,
     ) -> Self {
+        let context = &creation.egui_ctx;
         view::configure(context);
         #[cfg(windows)]
         if let Some(tray) = &tray {
             tray.attach(context);
         }
         Self {
+            #[cfg(windows)]
+            window_border: wiz_ui::WindowBorder::install(creation),
             workers: Workers::start(context),
             directory: None,
             settings: Settings::default(),
@@ -852,6 +857,10 @@ impl eframe::App for SearchWiz {
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = root_ui.ctx().clone();
         self.show(root_ui, &context);
+        #[cfg(windows)]
+        if let Some(border) = &mut self.window_border {
+            border.update(&context);
+        }
     }
 }
 
