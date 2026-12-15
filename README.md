@@ -1,6 +1,6 @@
-<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> SearchWiz</h1>
-
-Find that file or folder from the few letters you remember, with an index that stays on your computer.
+<p align="center"><img src=".github/wiz-mark.svg" width="96" height="96" alt=""></p>
+<h1 align="center">SearchWiz</h1>
+<p align="center">Find that file or folder from the few letters you remember, with an index that stays on your computer.</p>
 
 ## Install
 
