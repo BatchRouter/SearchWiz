@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
 };
 use windows_sys::core::w;
-use wiz_ui::{BG, CONTROL_HEIGHT, LINE, MUTED};
+use wiz_ui::CONTROL_HEIGHT;
 
 use super::{SearchWiz, view, worker::SearchResult};
 
@@ -203,6 +203,7 @@ impl Session {
     }
 
     fn show(&mut self, ui: &mut egui::Ui) {
+        let palette = wiz_ui::palette(ui.ctx());
         if self.closing {
             ui.memory_mut(|memory| {
                 if let Some(focused) = memory.focused() {
@@ -253,8 +254,8 @@ impl Session {
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(BG)
-                    .stroke(egui::Stroke::new(1.0_f32, LINE))
+                    .fill(palette.bg)
+                    .stroke(egui::Stroke::new(1.0_f32, palette.line))
                     .inner_margin(Margin::same(10)),
             )
             .show_inside(ui, |ui| {
@@ -308,8 +309,9 @@ impl Session {
     }
 
     fn results(&mut self, ui: &mut egui::Ui, (up, down, enter): (bool, bool, bool)) {
+        let palette = wiz_ui::palette(ui.ctx());
         if !self.has_index_scope {
-            ui.label(RichText::new("Choose search sources in SearchWiz").color(MUTED));
+            ui.label(RichText::new("Choose search sources in SearchWiz").color(palette.muted));
             return;
         }
         let Some(results) = &self.results else {
@@ -324,7 +326,7 @@ impl Session {
             } else {
                 "No matches"
             };
-            ui.label(RichText::new(text).color(MUTED));
+            ui.label(RichText::new(text).color(palette.muted));
             return;
         }
         if up || down {
