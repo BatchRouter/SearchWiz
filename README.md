@@ -4,6 +4,14 @@
 
 ## Install
 
+**[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/SearchWiz-Setup.ewz)**
+
+Windows x64 · macOS Intel and Apple Silicon · Linux x64.
+
+Open the file with [ExeWiz](https://github.com/BatchRouter/ExeWiz). StartWiz opens with SearchWiz selected and downloads it after you confirm. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+
+---
+
 Choose the command for your platform. It downloads the latest release, checks the package against the release’s SHA-256 manifest, and installs SearchWiz for your account.
 
 ### Windows x64
@@ -54,10 +62,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.3 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.4 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.3'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.3`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.4'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.4`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
