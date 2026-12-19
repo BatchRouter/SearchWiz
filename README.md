@@ -4,11 +4,12 @@
 
 ## Install
 
-**[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/SearchWiz-Setup.ewz)**
+**[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
 Windows x64 · macOS Intel and Apple Silicon · Linux x64.
 
-Open the file with [ExeWiz](https://github.com/BatchRouter/ExeWiz). StartWiz opens with SearchWiz selected and downloads it after you confirm. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick SearchWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+
 
 ---
 
