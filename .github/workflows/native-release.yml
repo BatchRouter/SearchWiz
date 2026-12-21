@@ -172,21 +172,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    name: Publish checked packages
+  verify:
+    name: Verify the release asset set
     needs: [native, universal]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 20
+    outputs:
+      manifest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Require a release commit on main
-        run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: searchwiz-*
@@ -194,6 +190,7 @@ jobs:
           merge-multiple: true
       - name: Verify the asset set and create checksums
         run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
           cp install.ps1 install.sh dist/
           cd dist
           assets=(
@@ -213,10 +210,55 @@ jobs:
           diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) <(printf '%s\n' * | LC_ALL=C sort)
           sha256sum "${assets[@]}" > SHA256SUMS
           for asset in "${assets[@]}" SHA256SUMS; do
-            for guide in ../README.md ../site/index.html "../docs/releases/${GITHUB_REF_NAME#v}.md"; do
+            for guide in ../README.md ../site/index.html "../docs/releases/$version.md"; do
               grep -Fq "/$asset" "$guide" || { echo "Missing download link for $asset in $guide" >&2; exit 1; }
             done
           done
+      - name: Build and verify the EWZ installer
+        uses: BatchRouter/CoreWiz/scripts/ewz@64f43f788dd660871375f07b15094f3ffebe3be3
+        with:
+          product: SearchWiz
+      - name: Record the final checksum list
+        id: manifest
+        run: echo "digest=$(sha256sum dist/SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-with-ewz
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  release:
+    name: Publish checked packages
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a release commit on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-with-ewz
+          path: dist
+      - name: Check the release handoff
+        working-directory: dist
+        env:
+          EXPECTED: ${{ needs.verify.outputs.manifest }}
+        run: |
+          echo "$EXPECTED  SHA256SUMS" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          test -s SearchWiz-Setup.ewz
+          diff -u <(awk '{print $2}' SHA256SUMS | LC_ALL=C sort) <(find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort)
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
