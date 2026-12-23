@@ -45,11 +45,11 @@ The installers include the desktop app and the [command-line tool](#command-line
 | Windows x64 | [Setup EXE](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip) |
 | macOS with Apple Silicon | [Universal DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg) · [Apple Silicon DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg) | [Apple Silicon tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz) |
 | macOS with Intel | [Universal DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg) · [Intel DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg) | [Intel tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz) |
-| Linux x64 | [DEB](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb) · [RPM](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm) | [Tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb) · [RPM](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage) · [Tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz) |
 
 - **Windows.** Run the setup EXE, or extract the ZIP and open `searchwiz.exe`.
 - **macOS.** Open a DMG and drag SearchWiz into Applications, or extract the tar archive and open `SearchWiz.app`.
-- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. From the extracted tar archive, run `./searchwiz`.
+- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. From the extracted tar archive, run `./searchwiz`. To use the AppImage, make it executable with `chmod +x` and open it. It needs no installation or administrator rights. Run `./searchwiz-linux-x64.AppImage srw` for the terminal command. If your system has no FUSE, add `--appimage-extract-and-run` as the first argument.
 
 ### Scripted installation
 
@@ -63,10 +63,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.4 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.5 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.4'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.4`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.5'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.5`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 

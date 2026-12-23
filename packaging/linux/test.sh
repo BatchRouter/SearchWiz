@@ -14,6 +14,9 @@ tar -xzf "$output/searchwiz-linux-x64.tar.gz" -C "$stage/archive"
 python3 "$repo/packaging/test-cli.py" "$stage/archive/searchwiz-cli" "$version"
 python3 "$repo/packaging/test-cli.py" "$stage/archive/srw" "$version"
 
+bash "$repo/packaging/linux/test-appimage.sh" "$output/searchwiz-linux-x64.AppImage" \
+    srw "searchwiz-cli $version" '^SearchWiz$'
+
 deb="$output/searchwiz-linux-x64.deb"
 [[ "$(dpkg-deb -f "$deb" Package)" == searchwiz ]]
 [[ "$(dpkg-deb -f "$deb" Architecture)" == amd64 ]]
