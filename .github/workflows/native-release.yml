@@ -79,7 +79,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends squashfs-tools fuse3 rpm rpm2cpio cpio dbus-x11 desktop-file-utils dpkg-dev libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libglib2.0-bin libgtk-3-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev xvfb xauth xdotool
+          sudo apt-get install -y --no-install-recommends squashfs-tools zsync fuse3 rpm rpm2cpio cpio dbus-x11 desktop-file-utils dpkg-dev libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libglib2.0-bin libgtk-3-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev xvfb xauth xdotool
       - name: Check release version
         shell: bash
         run: |
@@ -195,6 +195,7 @@ jobs:
           cd dist
           assets=(
             searchwiz-linux-x64.AppImage
+            searchwiz-linux-x64.AppImage.zsync
             searchwiz-linux-x64.rpm
             searchwiz-macos-universal.dmg
             searchwiz-macos-intel.tar.gz
@@ -211,6 +212,8 @@ jobs:
           diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) <(printf '%s\n' * | LC_ALL=C sort)
           sha256sum "${assets[@]}" > SHA256SUMS
           for asset in "${assets[@]}" SHA256SUMS; do
+            # Update tools find this file by its embedded pattern.
+            if [[ "$asset" == *.zsync ]]; then continue; fi
             for guide in ../README.md ../site/index.html "../docs/releases/$version.md"; do
               grep -Fq "/$asset" "$guide" || { echo "Missing download link for $asset in $guide" >&2; exit 1; }
             done

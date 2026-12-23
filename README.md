@@ -49,7 +49,7 @@ The installers include the desktop app and the [command-line tool](#command-line
 
 - **Windows.** Run the setup EXE, or extract the ZIP and open `searchwiz.exe`.
 - **macOS.** Open a DMG and drag SearchWiz into Applications, or extract the tar archive and open `SearchWiz.app`.
-- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. From the extracted tar archive, run `./searchwiz`. To use the AppImage, make it executable with `chmod +x` and open it. It needs no installation or administrator rights. Run `./searchwiz-linux-x64.AppImage srw` for the terminal command. If your system has no FUSE, add `--appimage-extract-and-run` as the first argument.
+- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. From the extracted tar archive, run `./searchwiz`. To use the AppImage, make it executable with `chmod +x` and open it. It needs no installation or administrator rights. Run `./searchwiz-linux-x64.AppImage srw` for the terminal command. If your system has no FUSE, add `--appimage-extract-and-run` as the first argument. AppImage tools such as [AppManager](https://github.com/kem-a/AppManager) and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it to the latest release.
 
 ### Scripted installation
 
@@ -63,10 +63,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.5 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.6 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.5'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.5`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.6'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.6`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
