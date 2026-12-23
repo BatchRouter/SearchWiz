@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check an AppImage's commands and window, both mounted and unpacked.
+# Check an AppImage's update information, then its commands and window, both mounted and unpacked.
 #   bash test-appimage.sh <AppImage> <command> <expected --version output> <window title regex>
 set -euo pipefail
 
@@ -11,6 +11,24 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/a folder" "$stage/home"
 mkdir -m 700 "$stage/runtime"
+
+file=${image##*/}
+(cd "$stage" && "$image" --appimage-extract '*.desktop' >/dev/null)
+entry=$(cat "$stage"/squashfs-root/*.desktop)
+repository=$(sed -n 's/^X-AppImage-Name=//p' <<< "$entry")
+grep -Fxq "Name=$repository" <<< "$entry"
+grep -Fxq "X-AppImage-Version=${version##* }" <<< "$entry"
+grep -Fxq "X-AppImage-UpdateURL=https://github.com/BatchRouter/$repository" <<< "$entry"
+IFS='|' read -r kind owner name tag pattern < <("$image" --appimage-updateinformation)
+[[ "$kind|$owner|$name|$tag" == "gh-releases-zsync|BatchRouter|$repository|latest" ]]
+# shellcheck disable=SC2053 # The pattern can contain a wildcard, so leave it unquoted.
+[[ "$file.zsync" == $pattern ]]
+header=$(sed '/^$/q' "$image.zsync" | tr -d '\0')
+grep -Fxq "URL: $file" <<< "$header"
+grep -Fxq "Length: $(stat -c %s "$image")" <<< "$header"
+grep -Fxq "SHA-1: $(sha1sum "$image" | cut -d ' ' -f1)" <<< "$header"
+echo 'Update information passed.'
+
 # A path with a space also covers quoting in AppRun.
 cp "$image" "$stage/a folder/App.AppImage"
 image="$stage/a folder/App.AppImage"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build an AppImage from an app's portable Linux files.
-#   bash appimage.sh <payload> <desktop entry> <icon> <default command> <x64|arm64> <output>
+#   bash appimage.sh <payload> <desktop entry> <icon> <default command> <x64|arm64> <version> <repository> <output>
 # The payload is copied to usr/bin with its layout intact, so commands still find files beside them.
+# Update tools read the embedded release address and <output>.zsync. The app itself never checks for updates.
 set -euo pipefail
 
 payload=$(realpath "$1")
@@ -9,7 +10,10 @@ desktop=$(realpath "$2")
 icon=$(realpath "$3")
 command=$4
 arch=$5
-output=$(realpath -m "$6")
+version=$6
+repository=$7
+output=$(realpath -m "$8")
+file=${output##*/}
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 
 # https://github.com/AppImage/type2-runtime/releases/tag/20251108
@@ -19,6 +23,7 @@ case "$arch" in
     *) echo "Unknown architecture: $arch" >&2; exit 2 ;;
 esac
 [[ -f "$payload/$command" && -x "$payload/$command" ]]
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$repository" =~ ^[A-Za-z0-9-]+$ ]]
 desktop-file-validate "$desktop"
 
 stage=$(mktemp -d)
@@ -27,11 +32,23 @@ curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS -o "$stage/runtime"
     "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$machine"
 printf '%s  %s\n' "$digest" "$stage/runtime" | sha256sum --check --quiet --strict
 
+# The runtime reserves a section for the update address. A version in the filename becomes a wildcard.
+update="gh-releases-zsync|BatchRouter|$repository|latest|${file//"$version"/*}.zsync"
+read -r offset size < <(readelf -SW "$stage/runtime" |
+    sed -nE 's/.* \.upd_info +PROGBITS +[0-9a-f]+ +([0-9a-f]+) +([0-9a-f]+) .*/\1 \2/p')
+((${#update} < 16#$size))
+printf '%s' "$update" | dd of="$stage/runtime" bs=1 seek=$((16#$offset)) conv=notrunc status=none
+
 app="$stage/app"
 name=$(sed -n 's/^Icon=//p' "$desktop")
 mkdir -p "$app/usr/bin"
 cp -a "$payload"/. "$app/usr/bin/"
-install -m 644 "$desktop" "$app/"
+entry="$app/${desktop##*/}"
+homepage="https://github.com/BatchRouter/$repository"
+awk -v fields="X-AppImage-Name=$repository\nX-AppImage-Version=$version\nX-AppImage-Arch=$machine\nX-AppImage-Homepage=$homepage\nX-AppImage-UpdateURL=$homepage" \
+    '{ print } $0 == "[Desktop Entry]" { print fields }' "$desktop" > "$entry"
+chmod 644 "$entry"
+desktop-file-validate "$entry"
 install -m 644 "$icon" "$app/$name.${icon##*.}"
 ln -s "$name.${icon##*.}" "$app/.DirIcon"
 install -Dm 644 "$here/appimage-runtime-LICENSE.txt" "$app/usr/share/doc/appimage-runtime/LICENSE"
@@ -73,3 +90,5 @@ mksquashfs "$app" "$stage/image" -noappend -all-root -no-xattrs -comp zstd -quie
 mkdir -p "$(dirname -- "$output")"
 cat "$stage/runtime" "$stage/image" > "$output"
 chmod 755 "$output"
+# A relative URL makes update tools fetch the AppImage from the same release as its .zsync file.
+zsyncmake -u "$file" -o "$output.zsync" "$output"
