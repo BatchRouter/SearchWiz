@@ -2,6 +2,8 @@
 
 use std::io;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 // Keep the login registration identity across upgrades.
 const ID: &str = "io.github.linkek.findwiz";
@@ -22,7 +24,46 @@ pub fn set_login_startup(enabled: bool, executable: &Path) -> io::Result<()> {
             "Could not locate the SearchWiz desktop executable.",
         ));
     }
+    #[cfg(target_os = "linux")]
+    let executable = &installed_path(
+        executable,
+        super::absolute_env("APPDIR"),
+        super::absolute_env("APPIMAGE"),
+    );
     platform::configure(enabled, executable)
+}
+
+/// An AppImage runs from a temporary directory, so register the file the user keeps.
+/// Both variables also reach apps started from another AppImage, which must keep their own path.
+#[cfg(target_os = "linux")]
+fn installed_path(
+    executable: &Path,
+    appdir: Option<PathBuf>,
+    appimage: Option<PathBuf>,
+) -> PathBuf {
+    match (appdir, appimage) {
+        (Some(appdir), Some(appimage)) if executable.starts_with(&appdir) && appimage.is_file() => {
+            appimage
+        }
+        _ => executable.to_path_buf(),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn login_startup_uses_the_appimage_only_for_its_own_executable() {
+    let directory = tempfile::tempdir().unwrap();
+    let image = directory.path().join("SearchWiz.AppImage");
+    std::fs::write(&image, "").unwrap();
+    let mount = Some(PathBuf::from("/tmp/.mount_Search"));
+    let mounted = Path::new("/tmp/.mount_Search/usr/bin/searchwiz");
+    let installed = Path::new("/usr/bin/searchwiz");
+    let path = |executable, image: Option<&PathBuf>| {
+        installed_path(executable, mount.clone(), image.cloned())
+    };
+    assert_eq!(path(mounted, Some(&image)), image);
+    assert_eq!(path(installed, Some(&image)), installed);
+    assert_eq!(path(mounted, None), mounted);
 }
 
 #[cfg(windows)]

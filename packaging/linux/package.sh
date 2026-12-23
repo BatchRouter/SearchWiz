@@ -33,6 +33,8 @@ fi
 
 desktop-file-validate "$portable/share/applications/$desktop.desktop"
 tar -czf "$output/searchwiz-linux-x64.tar.gz" -C "$portable" .
+bash "$repo/packaging/linux/appimage.sh" "$portable" "$repo/packaging/linux/$desktop.desktop" \
+    "$repo/assets/searchwiz.svg" searchwiz x64 "$output/searchwiz-linux-x64.AppImage"
 
 mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/doc/searchwiz" "$stage/debian"
 install -m 755 "$portable"/searchwiz* "$portable/srw" "$deb/usr/bin/"
