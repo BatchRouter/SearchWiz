@@ -13,8 +13,8 @@ use super::{
     ServiceError, Settings, StoredSettings, db_path_for, load_stored_settings, lock_writer,
     write_atomic, write_settings_file,
 };
-use crate::index::Index;
 use crate::index::boundary::Mounts;
+use crate::index::{Index, create_private_file};
 use crate::native_paths::Encoded;
 
 const SIDECARS: &[&str] = &["-wal", "-shm", "-journal"];
@@ -84,12 +84,7 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
         source_revision_unchanged = false;
         // Reserve the pathname before opening SQLite, including when another
         // independent profile is concurrently selecting this same folder.
-        drop(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)?,
-        );
+        create_private_file(&destination)?;
         let undo = Rollback::new(&destination)?;
         drop(Index::open(&destination).map_err(io::Error::other)?);
         undo
