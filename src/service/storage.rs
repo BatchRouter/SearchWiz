@@ -13,8 +13,8 @@ use super::{
     ServiceError, Settings, StoredSettings, db_path_for, load_stored_settings, lock_writer,
     write_atomic, write_settings_file,
 };
-use crate::index::Index;
 use crate::index::boundary::Mounts;
+use crate::index::{Index, create_private_file};
 use crate::native_paths::Encoded;
 
 const SIDECARS: &[&str] = &["-wal", "-shm", "-journal"];
@@ -84,12 +84,7 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
         source_revision_unchanged = false;
         // Reserve the pathname before opening SQLite, including when another
         // independent profile is concurrently selecting this same folder.
-        drop(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)?,
-        );
+        create_private_file(&destination)?;
         let undo = Rollback::new(&destination)?;
         drop(Index::open(&destination).map_err(io::Error::other)?);
         undo
@@ -309,11 +304,37 @@ fn resolve_database_path(dir: &Path, settings: &Settings, mode: Store) -> io::Re
             ),
         ));
     }
+    #[cfg(unix)]
+    if mode == Store::Create {
+        require_own_folder(&managed, &metadata)?;
+    }
     let database = managed.join(path.file_name().unwrap());
     if mode == Store::Existing && !exists(&database)? {
         return Err(unavailable(&database));
     }
     Ok(database)
+}
+
+/// A shared parent folder can already hold a managed folder made by another
+/// account, which would then control the index. Comparing with a file created
+/// there also works on filesystems that report one fixed owner for everything.
+#[cfg(unix)]
+fn require_own_folder(managed: &Path, metadata: &Metadata) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let probe = tempfile::tempfile_in(managed)
+        .and_then(|file| file.metadata())
+        .map_err(|error| storage_error(managed, error))?;
+    if probe.uid() != metadata.uid() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "The managed index folder belongs to another user: {}",
+                managed.display()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn reject_network(mounts: &Mounts, path: &Path) -> io::Result<()> {
@@ -786,6 +807,36 @@ mod tests {
             io::ErrorKind::NotFound
         );
         assert_eq!(load_settings(&state).unwrap(), next);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_managed_folder_owned_by_another_user_is_refused() {
+        use std::os::unix::fs::chown;
+
+        let (fixture, state, settings) = indexed_fixture();
+        let managed = fixture.path().join(".findwiz-index");
+        fs::create_dir(&managed).unwrap();
+        let next = Settings {
+            index_directory: Some(fixture.path().to_owned()),
+            ..settings.clone()
+        };
+        // Only root can give a folder away, so other accounts skip this half.
+        if chown(&managed, Some(65534), None).is_ok() {
+            assert_eq!(
+                save_settings(&state, &next).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(load_settings(&state).unwrap(), settings);
+            assert!(fs::read_dir(&managed).unwrap().next().is_none());
+            fs::remove_dir(&managed).unwrap();
+            fs::create_dir(&managed).unwrap();
+        }
+        // An empty folder of our own remains usable, as after moving away.
+        save_settings(&state, &next).unwrap();
+        // The stored path is resolved, and macOS reaches its temporary folder through a link.
+        let managed = managed.canonicalize().unwrap();
+        assert!(configured_db_path(&state).unwrap().starts_with(&managed));
     }
 
     #[test]

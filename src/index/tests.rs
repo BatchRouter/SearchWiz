@@ -425,6 +425,26 @@ fn macos_selected_root_resolves_parent_alias_and_rejects_leaf_link() {
 
 #[cfg(unix)]
 #[test]
+fn a_new_database_is_private_even_in_a_readable_folder() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_temp, base) = fixture();
+    let state = base.join("shared-state");
+    fs::create_dir(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
+    let _index = Index::open(&state.join("index.sqlite")).unwrap();
+    let mut files = 0;
+    for entry in fs::read_dir(&state).unwrap() {
+        let entry = entry.unwrap();
+        let mode = entry.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{:?} is {mode:o}", entry.file_name());
+        files += 1;
+    }
+    assert!(files >= 1);
+}
+
+#[cfg(unix)]
+#[test]
 fn unix_links_are_not_followed() {
     use std::os::unix::fs::symlink;
 

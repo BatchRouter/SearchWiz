@@ -227,6 +227,17 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | extra;
         let database = database_path(path)?;
+        if extra.contains(OpenFlags::SQLITE_OPEN_CREATE) && database != Path::new(":memory:") {
+            match create_private_file(&database) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(IndexError::DatabasePath {
+                        path: database,
+                        source: error,
+                    });
+                }
+                _ => {}
+            }
+        }
         let mut db = Connection::open_with_flags(&database, flags)?;
         db.busy_timeout(wal::WRITER_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -805,6 +816,20 @@ fn database_version(db: &Connection) -> rusqlite::Result<(i32, i32)> {
 
 fn supported_database(version: (i32, i32)) -> bool {
     matches!(version, (APPLICATION_ID, 1..=SCHEMA_VERSION))
+}
+
+/// Reserve a new database file. The index lists every filename in its sources,
+/// so other accounts must not be able to read it whatever the folder allows.
+/// SQLite gives its WAL and shared-memory files the same mode.
+pub(crate) fn create_private_file(path: &Path) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map(drop)
 }
 
 fn database_path(path: &Path) -> Result<PathBuf, IndexError> {

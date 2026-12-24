@@ -25,54 +25,175 @@ pub(super) fn set_app_identity() {}
 
 #[cfg(windows)]
 fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
+    native::show(path, reveal)
+}
+
+#[cfg(windows)]
+mod native {
+    use std::io;
     use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Path, PathBuf, Prefix};
     use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::ERROR_CANCELLED;
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
     };
+    use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows_sys::Win32::UI::Shell::{
-        SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+        SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteExW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows_sys::w;
 
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // This worker owns the COM apartment and frees the Shell-allocated item.
-    unsafe {
-        let initialized = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+    pub(super) fn show(path: &Path, reveal: bool) -> io::Result<()> {
+        // This worker owns the COM apartment.
+        let initialized = unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
         if initialized < 0 {
             return Err(io::Error::from_raw_os_error(initialized));
         }
-        let result = if reveal {
-            let mut item = null_mut();
-            let mut status =
-                SHParseDisplayName(path.as_ptr(), null_mut(), &mut item, 0, null_mut());
-            if status >= 0 {
-                status = SHOpenFolderAndSelectItems(item, 0, null(), 0);
-            }
-            CoTaskMemFree(item.cast());
-            if status < 0 {
-                Err(io::Error::from_raw_os_error(status))
-            } else {
+        let result = ShellItem::new(path).and_then(|item| {
+            if reveal {
+                let status = unsafe { SHOpenFolderAndSelectItems(item.0, 0, null(), 0) };
+                if status < 0 {
+                    return Err(io::Error::from_raw_os_error(status));
+                }
                 Ok(())
-            }
-        } else {
-            let status = ShellExecuteW(
-                null_mut(),
-                w!("open"),
-                path.as_ptr(),
-                null(),
-                null(),
-                SW_SHOWNORMAL,
-            ) as isize;
-            if status <= 32 {
-                Err(io::Error::other(format!("Windows Shell error {status}.")))
             } else {
-                Ok(())
+                open_item(&item)
             }
-        };
-        CoUninitialize();
+        });
+        unsafe { CoUninitialize() };
         result
+    }
+
+    /// One shell item, named exactly. Given a path, Windows Shell can prefer a
+    /// program, so opening `Report` could run `Report.exe` beside it. An ID list
+    /// names only an item that exists.
+    struct ShellItem(*mut ITEMIDLIST);
+
+    impl ShellItem {
+        /// COM must be initialized.
+        fn new(path: &Path) -> io::Result<Self> {
+            let path: Vec<u16> = shell_path(path)
+                .as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect();
+            let mut item = null_mut();
+            let status =
+                unsafe { SHParseDisplayName(path.as_ptr(), null_mut(), &mut item, 0, null_mut()) };
+            let item = Self(item);
+            if status < 0 || item.0.is_null() {
+                return Err(io::Error::from_raw_os_error(status));
+            }
+            Ok(item)
+        }
+    }
+
+    impl Drop for ShellItem {
+        fn drop(&mut self) {
+            unsafe { CoTaskMemFree(self.0.cast()) };
+        }
+    }
+
+    /// The shell parser does not take `/`, `..` or the `\\?\` prefix.
+    fn shell_path(path: &Path) -> PathBuf {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let mut parts = path.components();
+        let Some(Component::Prefix(prefix)) = parts.next() else {
+            return path;
+        };
+        let mut plain = std::ffi::OsString::new();
+        match prefix.kind() {
+            Prefix::VerbatimDisk(drive) => plain.push(format!("{}:", char::from(drive))),
+            Prefix::VerbatimUNC(server, share) => {
+                plain.push(r"\\");
+                plain.push(server);
+                plain.push(r"\");
+                plain.push(share);
+            }
+            _ => return path,
+        }
+        plain.push(parts.as_path());
+        plain.into()
+    }
+
+    /// COM must be initialized.
+    fn open_item(item: &ShellItem) -> io::Result<()> {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // The calling thread can end right after this, and the app shows errors itself.
+            fMask: SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: windows_sys::w!("open"),
+            nShow: SW_SHOWNORMAL,
+            lpIDList: item.0.cast(),
+            ..Default::default()
+        };
+        if unsafe { ShellExecuteExW(&mut info) } != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // The user chose Cancel in a Windows prompt.
+        if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::fs;
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::UI::Shell::SHGetPathFromIDListW;
+
+        fn item_path(path: &Path) -> std::ffi::OsString {
+            let item = ShellItem::new(path).unwrap();
+            let mut buffer = [0; 260];
+            assert_ne!(
+                unsafe { SHGetPathFromIDListW(item.0, buffer.as_mut_ptr()) },
+                0
+            );
+            let length = buffer.iter().position(|&unit| unit == 0).unwrap();
+            std::ffi::OsString::from_wide(&buffer[..length])
+        }
+
+        #[test]
+        fn shell_items_name_the_exact_file_or_folder() {
+            let fixture = tempfile::tempdir().unwrap();
+            // The temporary folder can have a short name, which the shell expands.
+            let root = fs::canonicalize(fixture.path()).unwrap();
+            fs::create_dir(root.join("Report")).unwrap();
+            for name in ["Report.exe", "README", "README.exe", "Gone.exe"] {
+                fs::write(root.join(name), b"fixture").unwrap();
+            }
+            unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
+            let items = ["Report", "Report.exe", "README", "README.exe"].map(|name| {
+                let path = root.join(name);
+                (item_path(&path), shell_path(&path))
+            });
+            let missing = ShellItem::new(&root.join("Gone")).is_err();
+            unsafe { CoUninitialize() };
+            for (item, path) in items {
+                assert_eq!(item, path.as_os_str());
+            }
+            assert!(missing);
+        }
+
+        #[test]
+        fn shell_paths_are_plain_windows_paths() {
+            for (path, plain) in [
+                (r"C:\Files\README", r"C:\Files\README"),
+                ("C:/Files/./Old/../README", r"C:\Files\README"),
+                (r"\\?\C:\Files\README", r"C:\Files\README"),
+                (r"\\?\C:\", r"C:\"),
+                (r"\\server\share\README", r"\\server\share\README"),
+                (r"\\?\UNC\server\share\README", r"\\server\share\README"),
+            ] {
+                assert_eq!(shell_path(Path::new(path)).as_os_str(), plain);
+            }
+        }
     }
 }
 
