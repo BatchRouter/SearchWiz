@@ -834,6 +834,8 @@ mod tests {
         }
         // An empty folder of our own remains usable, as after moving away.
         save_settings(&state, &next).unwrap();
+        // The stored path is resolved, and macOS reaches its temporary folder through a link.
+        let managed = managed.canonicalize().unwrap();
         assert!(configured_db_path(&state).unwrap().starts_with(&managed));
     }
 
