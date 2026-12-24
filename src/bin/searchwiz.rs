@@ -98,7 +98,7 @@ fn main() -> std::process::ExitCode {
 
     shell::set_app_identity();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
             .with_app_id("io.github.linkek.findwiz")
             .with_title("SearchWiz")
             .with_visible(!background)
