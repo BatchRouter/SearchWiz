@@ -262,12 +262,14 @@ fn launch(command: &mut std::process::Command, wait: std::time::Duration) -> io:
     std::thread::spawn(move || {
         let _ = send.send(child.wait());
     });
-    match receive.recv_timeout(wait) {
-        Ok(status) if !status?.success() => Err(io::Error::other(
+    if let Ok(status) = receive.recv_timeout(wait)
+        && !status?.success()
+    {
+        return Err(io::Error::other(
             "The desktop could not open this location.",
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
