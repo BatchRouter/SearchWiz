@@ -144,7 +144,7 @@ srw status
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
 | `storage move <folder>` | Move the index to a local folder. Quote paths that contain spaces. |
-| `storage move --default` | Move the index back to the default per-user location. |
+| `storage move --default` | Move the index back to the default per-user location. If the custom folder is gone, a new index is built there. |
 | `storage compact` | Reclaim unused space in the current index. Compaction may need temporary free space on the index drive. |
 | `rebuild` | Refresh the index using saved folders. |
 | `background` | Watch folders and update the index in the current terminal. |

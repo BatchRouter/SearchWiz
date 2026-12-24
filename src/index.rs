@@ -562,7 +562,6 @@ impl Index {
                     continue;
                 }
                 let key = search_key(&name.to_string_lossy());
-                #[cfg(windows)]
                 if old.is_none() && kind.is_some() && has_case_alias(&tx, &path, &key)? {
                     return Ok(FileChanges::RebuildRequired);
                 }
@@ -924,10 +923,9 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
-// By default Windows resolves a case-only rename's old spelling too. An
-// existing alias requires enumerating its root to determine the exact names,
-// including on directories where Windows enables case-sensitive lookup.
-#[cfg(windows)]
+// Windows, macOS and some Linux mounts resolve a case-only rename's old spelling
+// too. An existing alias requires enumerating its root to determine the exact
+// names, including on directories where Windows enables case-sensitive lookup.
 fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<bool> {
     let folded = search_key(&path.to_string_lossy());
     let mut statement = db.prepare_cached(
@@ -937,11 +935,25 @@ fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<b
     let mut rows = statement.query([key])?;
     while let Some(row) = rows.next()? {
         let candidate = read_joined(row, 0, 1)?;
-        if search_key(&candidate.to_string_lossy()) == folded {
+        if search_key(&candidate.to_string_lossy()) == folded && same_entry(&candidate, path) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether two spellings lead to one file. A case-sensitive folder keeps them apart.
+#[cfg(unix)]
+fn same_entry(first: &Path, second: &Path) -> bool {
+    // Named in full: cap-std's trait has methods of the same names.
+    use std::os::unix::fs::MetadataExt as Unix;
+    let id = |path| fs::symlink_metadata(path).map(|entry| (Unix::dev(&entry), Unix::ino(&entry)));
+    matches!((id(first), id(second)), (Ok(first), Ok(second)) if first == second)
+}
+
+#[cfg(not(unix))]
+fn same_entry(_first: &Path, _second: &Path) -> bool {
+    true
 }
 
 fn root_id_if_accessible(root: &Path) -> bool {
@@ -980,10 +992,10 @@ fn prefix_end(needle: &str) -> Option<String> {
 
 pub(crate) fn normalize_root(path: &Path) -> Result<PathBuf, IndexError> {
     let path = absolute_path(path)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-        // A user-selected folder may be below a standard OS alias such as
-        // /var. Keep the final component for the capability no-follow open.
+        // A user-selected folder may be below an alias such as /var on macOS
+        // or a linked /home. Keep the final component for the no-follow open.
         let parent = fs::canonicalize(parent).map_err(|source| IndexError::Root {
             path: path.clone(),
             source,

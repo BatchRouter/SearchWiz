@@ -392,16 +392,47 @@ fn database_parent_alias_is_supported_without_following_a_linked_database_leaf()
     ));
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[test]
-fn macos_selected_root_resolves_parent_alias_and_rejects_leaf_link() {
+fn a_second_spelling_of_an_indexed_file_reconciles() {
+    let (_temp, base) = fixture();
+    let root = base.join("scan");
+    fs::create_dir(&root).unwrap();
+    let lower = root.join("report.txt");
+    let upper = root.join("Report.txt");
+    file(&lower);
+    let mut index = Index::open(&base.join("index.sqlite")).unwrap();
+    let cancel = AtomicBool::new(false);
+    index.rebuild(std::slice::from_ref(&root), &cancel).unwrap();
+    // A case-insensitive volume already resolves the new spelling. Elsewhere a
+    // hard link gives one file both names.
+    let insensitive = upper.exists();
+    if insensitive {
+        fs::rename(&lower, &upper).unwrap();
+    } else {
+        fs::hard_link(&lower, &upper).unwrap();
+    }
+    assert_eq!(
+        index.apply_file_changes(&[lower, upper], &cancel).unwrap(),
+        FileChanges::RebuildRequired
+    );
+    index.refresh_root(&root, &cancel).unwrap();
+    assert_eq!(
+        index.stats().unwrap().entries,
+        if insensitive { 1 } else { 2 }
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn selected_root_resolves_parent_alias_and_rejects_leaf_link() {
     use std::os::unix::fs::symlink;
 
     let (_temp, base) = fixture();
     let physical = base.join("physical");
     let files = physical.join("files");
     fs::create_dir_all(&files).unwrap();
-    file(files.join("macos-proof.txt"));
+    file(files.join("alias-proof.txt"));
     let alias = base.join("alias");
     symlink(&physical, &alias).unwrap();
     let mut index = Index::open(&base.join("index.sqlite")).unwrap();
@@ -414,8 +445,8 @@ fn macos_selected_root_resolves_parent_alias_and_rejects_leaf_link() {
         1
     );
     assert_eq!(
-        index.search("macos-proof", 10).unwrap()[0].path,
-        files.join("macos-proof.txt")
+        index.search("alias-proof", 10).unwrap()[0].path,
+        files.join("alias-proof.txt")
     );
     assert!(matches!(
         index.rebuild(&[alias], &cancel),

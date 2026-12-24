@@ -474,6 +474,9 @@ impl SearchWiz {
                     self.file_action_pending = false;
                     if let Err(error) = result {
                         self.error = Some(error);
+                        // Quick search has closed, so show where the error is.
+                        #[cfg(windows)]
+                        self.reveal_desktop(context, String::new());
                     }
                 }
                 #[cfg(windows)]

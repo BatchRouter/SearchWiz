@@ -244,18 +244,29 @@ fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
     } else {
         path
     };
-    if Command::new("xdg-open")
-        .arg(target)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?
-        .success()
-    {
-        Ok(())
-    } else {
-        Err(io::Error::other(
+    launch(
+        Command::new("xdg-open")
+            .arg(target)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        std::time::Duration::from_secs(2),
+    )
+}
+
+/// `xdg-open` can run the application itself and return only when it closes.
+/// Report a failure that comes early and otherwise take the item as opened.
+#[cfg(target_os = "linux")]
+fn launch(command: &mut std::process::Command, wait: std::time::Duration) -> io::Result<()> {
+    let mut child = command.spawn()?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(child.wait());
+    });
+    match receive.recv_timeout(wait) {
+        Ok(status) if !status?.success() => Err(io::Error::other(
             "The desktop could not open this location.",
-        ))
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -273,4 +284,19 @@ fn file_uri(path: &Path) -> String {
         }
     }
     uri
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::launch;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_handler_that_stays_open_does_not_hold_the_action() {
+        let started = Instant::now();
+        launch(Command::new("sleep").arg("1"), Duration::from_millis(20)).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(900));
+        assert!(launch(&mut Command::new("false"), Duration::from_secs(1)).is_err());
+    }
 }
