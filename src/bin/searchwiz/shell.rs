@@ -36,6 +36,11 @@ fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_sys::w;
 
+    let path = if reveal {
+        path.to_path_buf()
+    } else {
+        open_target(path)
+    };
     let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     // This worker owns the COM apartment and frees the Shell-allocated item.
     unsafe {
@@ -73,6 +78,18 @@ fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
         };
         CoUninitialize();
         result
+    }
+}
+
+/// Windows Shell prefers a program over a folder with the same name, so opening
+/// `Report` would run `Report.exe` beside it. A trailing separator names the
+/// folder only.
+#[cfg(windows)]
+fn open_target(path: &Path) -> std::path::PathBuf {
+    if path.is_dir() {
+        path.join("")
+    } else {
+        path.to_path_buf()
     }
 }
 
@@ -152,4 +169,26 @@ fn file_uri(path: &Path) -> String {
         }
     }
     uri
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::open_target;
+
+    #[test]
+    fn folders_open_with_a_trailing_separator() {
+        let fixture = tempfile::tempdir().unwrap();
+        let folder = fixture.path().join("Report");
+        let program = fixture.path().join("Report.exe");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&program, b"fixture").unwrap();
+
+        // Path equality ignores a trailing separator, so compare the text.
+        let mut expected = folder.clone().into_os_string();
+        expected.push("\\");
+        assert_eq!(open_target(&folder).as_os_str(), expected);
+        assert_eq!(open_target(&program).as_os_str(), program.as_os_str());
+        let root = fixture.path().ancestors().last().unwrap();
+        assert_eq!(open_target(root).as_os_str(), root.as_os_str());
+    }
 }
