@@ -4,16 +4,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Frame, Key, Margin, Modifiers, RichText, ViewportCommand, ViewportId};
-use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
 };
+use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    BringWindowToTop, FindWindowW, GetCursorPos, GetForegroundWindow, GetWindowRect,
+    GetWindowThreadProcessId, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowPos,
 };
 use windows_sys::core::w;
-use wiz_ui::CONTROL_HEIGHT;
+use wiz_ui::{Button, CONTROL_HEIGHT, icons::Icon};
 
 use super::{SearchWiz, view, worker::SearchResult};
 
@@ -21,7 +27,11 @@ const TITLE: &str = "SearchWiz Quick Search";
 const WIDTH: f32 = 530.0;
 const BAR_HEIGHT: f32 = CONTROL_HEIGHT + 22.0;
 const MAX_HEIGHT: f32 = 332.0;
-const FOCUS_TIMEOUT: Duration = Duration::from_secs(2);
+/// Keep asking Windows for the foreground this long after opening.
+const ACTIVATION_WINDOW: Duration = Duration::from_secs(3);
+const ACTIVATION_RETRY: Duration = Duration::from_millis(120);
+/// Focus that Windows takes back right after activation is not a dismissal.
+const SETTLE_TIME: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 pub(super) struct QuickSearch {
@@ -32,12 +42,15 @@ enum Action {
     Query(String),
     Open(PathBuf),
     Dismiss,
-    Desktop,
+    Settings,
 }
 
 struct Session {
     first_draw: Option<Instant>,
     work_area: Option<RECT>,
+    styled: bool,
+    last_activation: Option<Instant>,
+    focused_at: Option<Instant>,
     request_focus: bool,
     had_focus: bool,
     closing: bool,
@@ -63,6 +76,7 @@ impl QuickSearch {
             let mut session = session.lock().unwrap_or_else(|error| error.into_inner());
             if !session.closing {
                 session.first_draw = None;
+                session.last_activation = None;
                 session.request_focus = true;
                 return;
             }
@@ -70,6 +84,9 @@ impl QuickSearch {
         self.session = Some(Arc::new(Mutex::new(Session {
             first_draw: None,
             work_area: monitor_work_area(from_tray),
+            styled: false,
+            last_activation: None,
+            focused_at: None,
             request_focus: true,
             had_focus: false,
             closing: false,
@@ -127,8 +144,9 @@ impl SearchWiz {
                     self.quick_search.dismiss(context);
                     return;
                 }
-                Action::Desktop => {
+                Action::Settings => {
                     self.reveal_desktop(context, String::new());
+                    self.open_preferences();
                     return;
                 }
             }
@@ -213,10 +231,24 @@ impl Session {
             return;
         }
         let context = ui.ctx().clone();
-        let (focused, should_close) =
+        let (told, should_close) =
             ui.input(|input| (input.focused, input.viewport().close_requested()));
+        // The first focus message can get lost while the window is new, so ask Windows too.
+        let window = launcher_window();
+        let focused = told || window.is_some_and(|hwnd| hwnd == unsafe { GetForegroundWindow() });
         let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-        if should_close || escape || (!focused && self.had_focus && !self.request_focus) {
+        let now = Instant::now();
+        if focused {
+            self.focused_at.get_or_insert(now);
+        }
+        // Losing focus after the launcher settled means the user moved on.
+        // Windows can briefly hand focus back to the previous window right
+        // after activation; that case reactivates instead of closing.
+        let settled = self
+            .focused_at
+            .is_some_and(|since| now.duration_since(since) >= SETTLE_TIME);
+        let moved_on = !focused && self.had_focus && !self.request_focus && settled;
+        if should_close || escape || moved_on {
             ui.memory_mut(|memory| {
                 if let Some(focused) = memory.focused() {
                     memory.surrender_focus(focused);
@@ -225,25 +257,38 @@ impl Session {
             self.send(&context, Action::Dismiss);
             return;
         }
-        if !focused {
-            let elapsed = self.first_draw.get_or_insert_with(Instant::now).elapsed();
-            if elapsed >= FOCUS_TIMEOUT {
-                self.send(&context, Action::Dismiss);
-                return;
+        if !focused && self.had_focus && !settled {
+            self.had_focus = false;
+            self.focused_at = None;
+            self.request_focus = true;
+        }
+        let opened = *self.first_draw.get_or_insert(now);
+        if let Some(hwnd) = window {
+            if !self.styled {
+                round_corners(hwnd, wiz_ui::palette(&context).line);
+                self.styled = true;
             }
-            context.request_repaint_after(FOCUS_TIMEOUT - elapsed);
+            if let Some(work_area) = self.work_area.take() {
+                position_window(hwnd, work_area, context.pixels_per_point());
+            }
+            // A shortcut can arrive while another app owns the foreground.
+            // When the focus command below is not enough, retry for a few
+            // seconds, and never close the launcher only because Windows
+            // kept it in the background.
+            let last = self.last_activation.unwrap_or(opened);
+            let due = now.duration_since(last) >= ACTIVATION_RETRY;
+            if !focused && due && now.duration_since(opened) < ACTIVATION_WINDOW {
+                self.last_activation = Some(now);
+                activate(hwnd);
+            }
         }
-        self.had_focus = if self.request_focus {
-            focused
-        } else {
-            self.had_focus || focused
-        };
-        if let Some(work_area) = self.work_area.take() {
-            position_window(work_area, context.pixels_per_point());
-        }
-        if self.request_focus {
+        if !focused {
             context.send_viewport_cmd(ViewportCommand::Focus);
         }
+        if !told {
+            context.request_repaint_after(ACTIVATION_RETRY);
+        }
+        self.had_focus |= focused;
         let arrows = ui.input_mut(|input| {
             (
                 input.consume_key(Modifiers::NONE, Key::ArrowUp),
@@ -276,7 +321,7 @@ impl Session {
             let mut edit = wiz_ui::text_edit(ui, &mut self.query)
                 .id(egui::Id::new("searchwiz_quick_query"))
                 .hint_text("Search for a file or folder")
-                .desired_width((ui.available_width() - 116.0).max(0.0))
+                .desired_width((ui.available_width() - CONTROL_HEIGHT - 9.0).max(0.0))
                 .show(ui);
             edit.response.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -285,6 +330,9 @@ impl Session {
                     "Search for a file or folder",
                 )
             });
+            if edit.response.changed() {
+                self.request_focus = false;
+            }
             if self.request_focus {
                 edit.response.request_focus();
                 edit.state
@@ -294,7 +342,9 @@ impl Session {
                         egui::text::CCursor::new(self.query.chars().count()),
                     )));
                 edit.state.store(ui.ctx(), edit.response.id);
-                self.request_focus = false;
+                // Keep the text selected until the window itself has focus
+                // or the first letter arrives.
+                self.request_focus = !self.had_focus;
             }
             if edit.response.changed() {
                 self.error = None;
@@ -302,8 +352,11 @@ impl Session {
                 self.searching = true;
                 self.send(ui.ctx(), Action::Query(self.query.clone()));
             }
-            if ui.link("Open SearchWiz").clicked() {
-                self.send(ui.ctx(), Action::Desktop);
+            if ui
+                .add(Button::icon(Icon::Settings, "SearchWiz settings"))
+                .clicked()
+            {
+                self.send(ui.ctx(), Action::Settings);
             }
         });
     }
@@ -380,16 +433,66 @@ fn monitor_work_area(from_tray: bool) -> Option<RECT> {
     }
 }
 
-fn position_window(work: RECT, pixels_per_point: f32) {
+fn launcher_window() -> Option<HWND> {
     unsafe {
         let hwnd = FindWindowW(null(), w!("SearchWiz Quick Search"));
         let mut process = 0;
-        if hwnd.is_null()
-            || GetWindowThreadProcessId(hwnd, &mut process) == 0
-            || process != std::process::id()
-        {
+        (!hwnd.is_null()
+            && GetWindowThreadProcessId(hwnd, &mut process) != 0
+            && process == std::process::id())
+        .then_some(hwnd)
+    }
+}
+
+/// Windows 11 rounds the launcher like other flyouts and draws its border in
+/// the Wiz line color. Earlier versions ignore both attributes.
+fn round_corners(hwnd: HWND, line: egui::Color32) {
+    let corner = DWMWCP_ROUND;
+    let border = u32::from(line.r()) | u32::from(line.g()) << 8 | u32::from(line.b()) << 16;
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&raw const corner).cast(),
+            size_of_val(&corner) as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            (&raw const border).cast(),
+            size_of_val(&border) as u32,
+        );
+    }
+}
+
+/// Bring the launcher to the foreground and give it keyboard focus. Windows
+/// lets only the process that received the last input take the foreground;
+/// sharing the foreground thread's input state for the call satisfies that
+/// rule when the shortcut's key release went to the previous window.
+fn activate(hwnd: HWND) {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground == hwnd {
             return;
         }
+        let current = GetCurrentThreadId();
+        let owner = if foreground.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, std::ptr::null_mut())
+        };
+        let attached = owner != 0 && owner != current && AttachThreadInput(current, owner, 1) != 0;
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+        if attached {
+            AttachThreadInput(current, owner, 0);
+        }
+    }
+}
+
+fn position_window(hwnd: HWND, work: RECT, pixels_per_point: f32) {
+    unsafe {
         let mut bounds = RECT::default();
         if GetWindowRect(hwnd, &mut bounds) == 0 {
             return;

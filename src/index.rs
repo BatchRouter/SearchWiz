@@ -11,6 +11,7 @@ mod windows_dirs;
 use boundary::Mounts;
 pub use live::IndexProgress;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
@@ -1532,19 +1533,18 @@ fn is_reparse_point(_: &Metadata) -> bool {
     false
 }
 
+/// The bytes of a path as the index keeps them. Unix has them already, and Windows has to make them.
 #[cfg(unix)]
-fn path_bytes(path: &Path) -> &[u8] {
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
     use std::os::unix::ffi::OsStrExt;
-    path.as_os_str().as_bytes()
+    Cow::Borrowed(path.as_os_str().as_bytes())
 }
 
 #[cfg(windows)]
-fn path_bytes(path: &Path) -> Vec<u8> {
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
     use std::os::windows::ffi::OsStrExt;
-    path.as_os_str()
-        .encode_wide()
-        .flat_map(u16::to_le_bytes)
-        .collect()
+    let units = path.as_os_str().encode_wide();
+    Cow::Owned(units.flat_map(u16::to_le_bytes).collect())
 }
 
 #[cfg(test)]

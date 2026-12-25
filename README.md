@@ -6,7 +6,7 @@
 
 **[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
-Windows x64 · macOS Intel and Apple Silicon · Linux x64.
+Windows, macOS and Linux, on x64 and ARM64.
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick SearchWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
 
@@ -15,7 +15,7 @@ Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz,
 
 Choose the command for your platform. It downloads the latest release, checks the package against the release’s SHA-256 manifest, and installs SearchWiz for your account.
 
-### Windows x64
+### Windows
 
 Run this in Windows PowerShell 5.1 or PowerShell 7.
 
@@ -26,7 +26,7 @@ irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex
 <a id="linux-x64"></a>
 <a id="macos-12-or-later"></a>
 
-### Linux x64 and macOS 12 or later
+### Linux and macOS 11 or later
 Use Terminal with curl, sh, tar and a SHA-256 tool. On macOS, the script chooses Intel or Apple Silicon and places SearchWiz in ~/Applications. The commands go into ~/.local/bin.
 
 ```sh
@@ -40,16 +40,19 @@ The installers include the desktop app and the [command-line tool](#command-line
 
 ### Downloads
 
-| System | Install | Portable |
+| System | Installer | Without installing |
 | --- | --- | --- |
-| Windows x64 | [Setup EXE](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip) |
-| macOS with Apple Silicon | [Universal DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg) · [Apple Silicon DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg) | [Apple Silicon tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz) |
-| macOS with Intel | [Universal DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg) · [Intel DMG](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg) | [Intel tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz) |
-| Linux x64 | [DEB](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb) · [RPM](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage) · [Tar archive](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz) |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [SearchWiz-Setup.ewz](https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-portable.zip) |
+| macOS 11 or later | [Disk image](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.pkg), [Disk image for Apple silicon](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg), [Disk image for Intel](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg) | [Apple silicon](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz), [Intel](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz) |
+| Linux ARM64 | [DEB](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.tar.gz) |
 
+- **Every system.** Open `SearchWiz-Setup.ewz` with [ExeWiz](https://batchrouter.github.io/ExeWiz/).
 - **Windows.** Run the setup EXE, or extract the ZIP and open `searchwiz.exe`.
-- **macOS.** Open a DMG and drag SearchWiz into Applications, or extract the tar archive and open `SearchWiz.app`.
-- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. From the extracted tar archive, run `./searchwiz`. To use the AppImage, make it executable with `chmod +x` and open it. It needs no installation or administrator rights. Run `./searchwiz-linux-x64.AppImage srw` for the terminal command. If your system has no FUSE, add `--appimage-extract-and-run` as the first argument. AppImage tools such as [AppManager](https://github.com/kem-a/AppManager) and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it to the latest release.
+- **macOS.** Open a DMG and drag SearchWiz into Applications, or open the package, which also puts the commands on your `PATH`. You can also extract the tar archive and open `SearchWiz.app`.
+- **Linux.** Run `sudo apt install ./searchwiz-linux-x64.deb` on Debian-based systems or `sudo dnf install ./searchwiz-linux-x64.rpm` on Fedora. The files for ARM64 have `arm64` in their name. From the extracted tar archive, run `./searchwiz`. To use the AppImage, make it executable with `chmod +x` and open it. It needs no installation or administrator rights. Run `./searchwiz-linux-x64.AppImage srw` for the terminal command. If your system has no FUSE, add `--appimage-extract-and-run` as the first argument. AppImage tools such as [AppManager](https://github.com/kem-a/AppManager) and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it to the latest release.
 
 ### Scripted installation
 
@@ -57,16 +60,16 @@ The quick-install commands above fetch these same scripts. You can also download
 
 | System | Script | Run after downloading |
 | --- | --- | --- |
-| Windows x64 | [install.ps1](https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.ps1) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` |
+| Windows | [install.ps1](https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.ps1) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` |
 | macOS and Linux | [install.sh](https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh) | `sh ./install.sh` |
 
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.7 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.8 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.7'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.7`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.8'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.8`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
@@ -92,8 +95,8 @@ Compare the downloaded file’s SHA-256 hash with the entry for that filename in
 <summary>Platform requirements and signing</summary>
 
 - **Windows.** Setup installs for the current user, adds a Start menu shortcut, and puts the command-line tool on the user’s `PATH`. The Windows executables are unsigned, so SmartScreen may show a prompt.
-- **Linux.** The x64 packages are built on Ubuntu 22.04. Install the DEB or RPM package for GNOME Activities search.
-- **macOS.** SearchWiz requires macOS 12 or later. The app bundles are ad-hoc signed and ship without Apple notarization. For a Gatekeeper prompt, see [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445).
+- **Linux.** The packages are built on Ubuntu 22.04. Install the DEB or RPM package for GNOME Activities search.
+- **macOS.** SearchWiz requires macOS 11 or later. The app bundles are ad-hoc signed and ship without Apple notarization. For a Gatekeeper prompt, see [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445).
 
 </details>
 
@@ -174,7 +177,7 @@ Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification a
 
 In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
 
-Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Choose the cogwheel in quick search to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 
@@ -192,7 +195,7 @@ The paired run excludes filesystem enumeration and measures warm queries. Some s
 
 ## Build from source
 
-Install the current [stable Rust toolchain](https://rustup.rs/). On Windows, use the MSVC Rust toolchain and Visual Studio C++ Build Tools. On macOS, install the Xcode Command Line Tools. On Ubuntu, follow the **Install Linux build and smoke-test dependencies** step in the [build workflow](.github/workflows/native-release.yml).
+Install the current [stable Rust toolchain](https://rustup.rs/). On Windows, use the MSVC Rust toolchain and Visual Studio C++ Build Tools. On macOS, install the Xcode Command Line Tools. On Ubuntu, install `build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev`. [BuildWiz](https://github.com/BatchRouter/BuildWiz) makes the packages, with the settings in [packaging/app.toml](packaging/app.toml).
 
 ```sh
 git clone https://github.com/BatchRouter/SearchWiz.git
@@ -204,6 +207,8 @@ cargo build --locked --release --no-default-features --bin searchwiz-cli --bin s
 The second command builds just the command line. Binaries are written to `target/release` by default.
 
 <a name="spacewiz"></a>
+
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
 
 ## The Wiz family
 

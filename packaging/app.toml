@@ -1,0 +1,47 @@
+# What BuildWiz needs to know about SearchWiz. All settings:
+# https://github.com/BatchRouter/BuildWiz#settings
+name = "SearchWiz"
+# The name of the app before it was SearchWiz. Settings and sign-in entries use it, so it stays.
+id = "io.github.linkek.findwiz"
+ewz-id = "com.batchrouter.searchwiz"
+publisher = "BatchRouter <hello@batchrouter.com>"
+publisher-url = "https://batchrouter.com"
+git-libraries = ["BatchRouter/CoreWiz"]
+commands = ["searchwiz-cli", "srw"]
+summary = "Fast local search for files and folders by name"
+description = """
+SearchWiz searches a local index of the folders you choose, in a window, in a
+terminal with searchwiz-cli or srw, and in GNOME Activities."""
+
+# FindWiz had these names. Scripts, shortcuts and sign-in entries still use them.
+[aliases]
+findwiz = "searchwiz"
+findwiz-cli = "searchwiz-cli"
+fwz = "srw"
+findwiz-provider = "searchwiz-provider"
+
+[linux]
+categories = "Utility;FileTools;"
+section = "utils"
+commands = ["searchwiz-provider"]
+features = ["gnome-search"]
+replaces = ["findwiz"]
+build = ["dbus-x11", "libglib2.0-bin"]
+
+[macos]
+app-in-archive = true
+each-processor = [".dmg"]
+
+[windows]
+# Never change it: an update finds the installed copy by this id.
+id = "FC613F00-6C59-4575-8CEC-157B9C1D8964"
+# Scoop and ShellWiz know the ZIP by this name.
+archives = "searchwiz-{system}-portable"
+registry-key = "FindWiz"
+shortcut-id = "io.github.linkek.findwiz"
+
+[test]
+linux = ["cargo check --locked --no-default-features --bins"]
+windows = ["cargo check --locked --no-default-features --bins"]
+macos = ["cargo check --locked --no-default-features --bins"]
+files = ["python3 -B packaging/test_files.py {system}"]

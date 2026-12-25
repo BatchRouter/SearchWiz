@@ -660,7 +660,6 @@ impl SearchWiz {
 
     fn settings_page(&mut self, ui: &mut Ui, page: &str) -> Option<SettingsAction> {
         use wiz_ui::settings::settings_card;
-        let action;
         match page {
             "sources" => {
                 let prefs = self.preferences.as_mut()?;
@@ -691,7 +690,6 @@ impl SearchWiz {
                         )
                     })
                     .inner;
-                action = source_action.map(SettingsAction::Sources);
                 #[cfg(windows)]
                 if !prefs.sources.roots.is_empty() {
                     ui.label(
@@ -702,16 +700,17 @@ impl SearchWiz {
                         .small(),
                     );
                 }
+                source_action.map(SettingsAction::Sources)
             }
             "storage" => {
                 let draft = self.preferences.as_ref()?.index_directory.clone();
-                action = settings_card(
+                settings_card(
                     ui,
                     "Index location",
                     Some("Where SearchWiz keeps its index. Moving it compacts the index and checks the copy first."),
                     |ui| self.index_storage_controls(ui, draft.as_deref()),
                 )
-                .map(SettingsAction::Storage);
+                .map(SettingsAction::Storage)
             }
             "launch" => {
                 #[cfg(windows)]
@@ -727,8 +726,8 @@ impl SearchWiz {
                         "Keeps the index up to date after you sign in, without opening the window.",
                     )
                 };
-                action = settings_card(ui, title, Some(description), |ui| self.login_controls(ui))
-                    .map(SettingsAction::SetLogin);
+                settings_card(ui, title, Some(description), |ui| self.login_controls(ui))
+                    .map(SettingsAction::SetLogin)
             }
             "appearance" => {
                 let prefs = self.preferences.as_mut()?;
@@ -779,11 +778,10 @@ impl SearchWiz {
                         }
                     },
                 );
-                action = None;
+                None
             }
-            _ => return None,
+            _ => None,
         }
-        action
     }
     fn apply_source_action(&mut self, action: SourceAction) {
         match action {

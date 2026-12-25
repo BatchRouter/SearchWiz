@@ -1,4 +1,4 @@
-# Install SearchWiz for the current user on Windows x64.
+# Install SearchWiz for the current user on Windows.
 #
 #   irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex
 #
@@ -31,14 +31,17 @@
 
     $architecture = $env:PROCESSOR_ARCHITEW6432
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
-    if ($architecture -ne 'AMD64') { throw 'This installer requires x64 Windows.' }
+    $asset = switch ($architecture) {
+        'AMD64' { 'searchwiz-windows-x64-setup.exe' }
+        'ARM64' { 'searchwiz-windows-arm64-setup.exe' }
+        default { throw 'SearchWiz needs a 64-bit Windows.' }
+    }
 
     # Windows PowerShell 5.1 may not offer TLS 1.2 by default; GitHub requires it.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $base = 'https://github.com/BatchRouter/SearchWiz/releases'
     $source = if ($Version) { "$base/download/$Version" } else { "$base/latest/download" }
-    $asset = 'searchwiz-windows-x64-setup.exe'
     # Use FullName: on Windows PowerShell 5.1 a DirectoryInfo converts to its bare folder name.
     $scratchDir = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) "searchwiz-$([Guid]::NewGuid())"))
     $scratch = $scratchDir.FullName
@@ -56,7 +59,7 @@
             }
         )
         if ($assetHashes.Count -ne 1 -or (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $assetHashes[0]) {
-            throw 'The downloaded SearchWiz setup failed SHA-256 verification.'
+            throw 'The downloaded setup is damaged: its SHA-256 is not in the list of the release. Nothing was installed.'
         }
         Unblock-File -LiteralPath $installer
 
