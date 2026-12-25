@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [chore/live-mode, fix/quick-search-focus]
+        ref: [fix/quick-search-focus]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -71,6 +71,15 @@ jobs:
           [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
           Keys @(0x11,0x10,0x4B); Start-Sleep 3; $r = New-Object int[] 4; [U.M]::GetWindowRect((Quick), $r) | Out-Null; "bounds $r"
           Click ($r[2] - 28) ($r[1] + 28); Start-Sleep 3; State 'after the button on the right'; Picture 'settings'
+          foreach ($round in 4..6) {
+            [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
+            Keys @(0x11,0x10,0x4B); Start-Sleep -Milliseconds (150 * ($round - 3))
+            foreach ($k in 0x48,0x45,0x4C,0x4C,0x4F) { Keys @($k) }; Start-Sleep 2
+            State "round $round, hello typed at once"; Picture "round$round"; Keys @(0x1B); Start-Sleep 1
+          }
+          [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
+          Keys @(0x11,0x10,0x4B); Start-Sleep 2; Keys @(0x09); Start-Sleep 1; Picture 'tab'
+          Keys @(0x20); Start-Sleep 2; State 'after Tab and Space'
           Get-Content err.txt; Stop-Process $p, $n -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
