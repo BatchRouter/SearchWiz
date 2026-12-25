@@ -205,6 +205,8 @@ The second command builds just the command line. Binaries are written to `target
 
 <a name="spacewiz"></a>
 
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
+
 ## The Wiz family
 
 Find installers and setup guides for the Wiz family at [StartWiz](https://batchrouter.github.io/StartWiz/). SearchWiz is a [BatchRouter](https://batchrouter.com/) project.
