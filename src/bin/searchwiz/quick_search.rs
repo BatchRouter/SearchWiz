@@ -231,8 +231,11 @@ impl Session {
             return;
         }
         let context = ui.ctx().clone();
-        let (focused, should_close) =
+        let (told, should_close) =
             ui.input(|input| (input.focused, input.viewport().close_requested()));
+        // The first focus message can get lost while the window is new, so ask Windows too.
+        let window = launcher_window();
+        let focused = told || window.is_some_and(|hwnd| hwnd == unsafe { GetForegroundWindow() });
         let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let now = Instant::now();
         if focused {
@@ -260,7 +263,7 @@ impl Session {
             self.request_focus = true;
         }
         let opened = *self.first_draw.get_or_insert(now);
-        if let Some(hwnd) = launcher_window() {
+        if let Some(hwnd) = window {
             if !self.styled {
                 round_corners(hwnd, wiz_ui::palette(&context).line);
                 self.styled = true;
@@ -269,11 +272,11 @@ impl Session {
                 position_window(hwnd, work_area, context.pixels_per_point());
             }
             // A shortcut can arrive while another app owns the foreground.
-            // Retry activation for a few seconds, and never close the
-            // launcher only because Windows kept it in the background.
-            let due = self
-                .last_activation
-                .is_none_or(|last| now.duration_since(last) >= ACTIVATION_RETRY);
+            // When the focus command below is not enough, retry for a few
+            // seconds, and never close the launcher only because Windows
+            // kept it in the background.
+            let last = self.last_activation.unwrap_or(opened);
+            let due = now.duration_since(last) >= ACTIVATION_RETRY;
             if !focused && due && now.duration_since(opened) < ACTIVATION_WINDOW {
                 self.last_activation = Some(now);
                 activate(hwnd);
@@ -281,6 +284,8 @@ impl Session {
         }
         if !focused {
             context.send_viewport_cmd(ViewportCommand::Focus);
+        }
+        if !told {
             context.request_repaint_after(ACTIVATION_RETRY);
         }
         self.had_focus |= focused;
@@ -325,7 +330,10 @@ impl Session {
                     "Search for a file or folder",
                 )
             });
-            if self.request_focus || !edit.response.has_focus() {
+            if edit.response.changed() {
+                self.request_focus = false;
+            }
+            if self.request_focus {
                 edit.response.request_focus();
                 edit.state
                     .cursor
@@ -334,9 +342,9 @@ impl Session {
                         egui::text::CCursor::new(self.query.chars().count()),
                     )));
                 edit.state.store(ui.ctx(), edit.response.id);
-                // Keep the request until the window itself has focus, so
-                // the first keystroke lands in the box.
-                self.request_focus = !ui.input(|input| input.focused);
+                // Keep the text selected until the window itself has focus
+                // or the first letter arrives.
+                self.request_focus = !self.had_focus;
             }
             if edit.response.changed() {
                 self.error = None;
