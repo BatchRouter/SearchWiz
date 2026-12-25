@@ -12,14 +12,8 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - {app: BenchWiz, run: '51792562047', files: package-x86_64-pc-windows-msvc, exe: benchwiz.exe, args: desktop}
-          - {app: HashWiz, run: '51792561959', files: package-x86_64-pc-windows-msvc, exe: hashwiz.exe, args: desktop}
-          - {app: GrepWiz, run: '51792569390', files: package-x86_64-pc-windows-msvc, exe: grepwiz.exe, args: desktop}
-          - {app: WatchWiz, run: '51792568840', files: package-x86_64-pc-windows-msvc, exe: watchwiz.exe, args: desktop}
-          - {app: TaskWiz, run: '51792584395', files: package-x86_64-pc-windows-msvc, exe: taskwiz.exe, args: desktop}
-          - {app: KeyWiz, run: v0.1.5, files: KeyWiz-windows-x64.zip, exe: KeyWiz.exe, args: ' '}
-          - {app: FileWiz, run: v0.1.6, files: FileWiz-windows-x64.zip, exe: FileWiz.exe, args: ' '}
-          - {app: McpWiz, run: '51792576372', files: mcpwiz-x86_64-pc-windows-msvc, exe: mcpwiz.exe, args: desktop}
+          - {app: GrepWiz, run: '51792569390', files: package-x86_64-pc-windows-msvc, exe: gwz.exe, args: desktop}
+          - {app: WatchWiz, run: '51792568840', files: package-x86_64-pc-windows-msvc, exe: wwz.exe, args: desktop}
     runs-on: windows-latest
     timeout-minutes: 8
     env:
