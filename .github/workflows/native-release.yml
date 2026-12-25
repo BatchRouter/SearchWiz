@@ -12,19 +12,14 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - {app: ApiWiz, run: '51792561649', files: package-x86_64-pc-windows-msvc, exe: apiwiz.exe}
-          - {app: BenchWiz, run: '51792562047', files: package-x86_64-pc-windows-msvc, exe: benchwiz.exe}
-          - {app: HashWiz, run: '51792561959', files: package-x86_64-pc-windows-msvc, exe: hashwiz.exe}
-          - {app: GrepWiz, run: '51792569390', files: package-x86_64-pc-windows-msvc, exe: grepwiz.exe}
-          - {app: WatchWiz, run: '51792568840', files: package-x86_64-pc-windows-msvc, exe: watchwiz.exe}
-          - {app: TaskWiz, run: '51792584395', files: package-x86_64-pc-windows-msvc, exe: taskwiz.exe}
-          - {app: DiskWiz, run: '51792594447', files: package-x86_64-pc-windows-msvc, exe: diskwiz.exe}
-          - {app: SpaceWiz, run: '51792576116', files: spacewiz-x86_64-pc-windows-msvc, exe: spacewiz.exe}
-          - {app: ZipWiz, run: '51792569744', files: zipwiz-native-windows-x64, exe: zipwiz-desktop.exe}
-          - {app: CopyWiz, run: '51792551092', files: copywiz-windows-x64, exe: copywiz-desktop.exe}
-          - {app: StoreWiz, run: '51792583673', files: storewiz-windows-x64, exe: storewiz.exe}
-          - {app: ExeWiz, run: '51792584500', files: ExeWiz-windows-x64, exe: ExeWiz.exe}
-          - {app: McpWiz, run: '51792576372', files: mcpwiz-x86_64-pc-windows-msvc, exe: mcpwiz.exe}
+          - {app: BenchWiz, run: '51792562047', files: package-x86_64-pc-windows-msvc, exe: benchwiz.exe, args: desktop}
+          - {app: HashWiz, run: '51792561959', files: package-x86_64-pc-windows-msvc, exe: hashwiz.exe, args: desktop}
+          - {app: GrepWiz, run: '51792569390', files: package-x86_64-pc-windows-msvc, exe: grepwiz.exe, args: desktop}
+          - {app: WatchWiz, run: '51792568840', files: package-x86_64-pc-windows-msvc, exe: watchwiz.exe, args: desktop}
+          - {app: TaskWiz, run: '51792584395', files: package-x86_64-pc-windows-msvc, exe: taskwiz.exe, args: desktop}
+          - {app: KeyWiz, run: v0.1.5, files: KeyWiz-windows-x64.zip, exe: KeyWiz.exe, args: ' '}
+          - {app: FileWiz, run: v0.1.6, files: FileWiz-windows-x64.zip, exe: FileWiz.exe, args: ' '}
+          - {app: McpWiz, run: '51792576372', files: mcpwiz-x86_64-pc-windows-msvc, exe: mcpwiz.exe, args: desktop}
     runs-on: windows-latest
     timeout-minutes: 8
     env:
@@ -34,7 +29,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          gh run download ${{ matrix.run }} -R BatchRouter/${{ matrix.app }} -n ${{ matrix.files }} -D files
+          if ('${{ matrix.run }}' -like 'v*') { gh release download ${{ matrix.run }} -R BatchRouter/${{ matrix.app }} -p ${{ matrix.files }} -D files } else { gh run download ${{ matrix.run }} -R BatchRouter/${{ matrix.app }} -n ${{ matrix.files }} -D files }
           Get-ChildItem files -Recurse -Filter *.zip | Where-Object Name -NotMatch 'cli' | ForEach-Object { Expand-Archive $_.FullName app -Force }
           curl.exe -fsSL --retry 3 --max-time 300 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
           if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Incorrect Mesa archive' }
@@ -43,7 +38,7 @@ jobs:
           $env:GALLIUM_DRIVER = 'llvmpipe'
           mkdir pictures | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $p = Start-Process $exe -PassThru
+          $p = Start-Process $exe -ArgumentList '${{ matrix.args }}' -PassThru
           Start-Sleep 12
           "running: $(!$p.HasExited) code: $($p.ExitCode)"
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
