@@ -1,6 +1,6 @@
 [package]
 name = "searchwiz"
-version = "0.4.7"
+version = "0.4.8"
 edition = "2024"
 default-run = "searchwiz"
 description = "Fast local file name search"
@@ -32,7 +32,7 @@ name = "srw"
 path = "src/bin/srw.rs"
 
 [dependencies]
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "94eb24ce4cdb07f0fa1cef0663ba0115186c63ef", optional = true }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "ab0aaabb900620be6ede79d51b0ab5e8d8651d86", optional = true }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "functions", "hooks"] }
 cap-std = "4.0"
 cap-fs-ext = "4.0"
@@ -47,7 +47,7 @@ fs2 = "0.4"
 notify = "8"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "94eb24ce4cdb07f0fa1cef0663ba0115186c63ef" }
+wiz-mounts = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "ab0aaabb900620be6ede79d51b0ab5e8d8651d86" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Search"] }
@@ -74,4 +74,4 @@ winresource = { version = "0.1.34", optional = true, default-features = false }
 
 # Keeps the scale of the screen on Linux. See third-party/README.md in CoreWiz.
 [patch.crates-io]
-winit = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "94eb24ce4cdb07f0fa1cef0663ba0115186c63ef" }
+winit = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "ab0aaabb900620be6ede79d51b0ab5e8d8651d86" }
