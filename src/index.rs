@@ -11,7 +11,7 @@ mod windows_dirs;
 use boundary::Mounts;
 pub use live::IndexProgress;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -500,6 +500,7 @@ impl Index {
         let mounts = Mounts::read();
         let mut seen = HashSet::new();
         let mut changed = 0;
+        let mut known = KnownNames::new();
         {
             let mut writer = EntryWriter::new(&tx)?;
             for path in paths {
@@ -562,7 +563,8 @@ impl Index {
                     continue;
                 }
                 let key = search_key(&name.to_string_lossy());
-                if old.is_none() && kind.is_some() && has_case_alias(&tx, &path, &key)? {
+                if old.is_none() && kind.is_some() && has_case_alias(&tx, &mut known, &path, &key)?
+                {
                     return Ok(FileChanges::RebuildRequired);
                 }
                 if let Some(old) = old {
@@ -579,6 +581,10 @@ impl Index {
                 }
                 if let Some(kind) = kind {
                     writer.insert(*root_id, &path, &key, kind)?;
+                    if let Some(paths) = known.get_mut(&key) {
+                        let folded = search_key(&path.to_string_lossy());
+                        paths.entry(folded).or_default().push(path);
+                    }
                     tx.execute(
                         "UPDATE roots SET entry_count=entry_count+1 WHERE id=?1",
                         [root_id],
@@ -923,23 +929,36 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
+/// The indexed files that share a name with one that a batch adds, by search key
+/// and then by the whole path in lower case. Deleted files can stay in it.
+type KnownNames = HashMap<String, HashMap<String, Vec<PathBuf>>>;
+
 // Windows, macOS and some Linux mounts resolve a case-only rename's old spelling
 // too. An existing alias requires enumerating its root to determine the exact
 // names, including on directories where Windows enables case-sensitive lookup.
-fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<bool> {
-    let folded = search_key(&path.to_string_lossy());
-    let mut statement = db.prepare_cached(
-        "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
-         WHERE e.search_key=?1",
-    )?;
-    let mut rows = statement.query([key])?;
-    while let Some(row) = rows.next()? {
-        let candidate = read_joined(row, 0, 1)?;
-        if search_key(&candidate.to_string_lossy()) == folded && same_entry(&candidate, path) {
-            return Ok(true);
+fn has_case_alias(
+    db: &Connection,
+    known: &mut KnownNames,
+    path: &Path,
+    key: &str,
+) -> rusqlite::Result<bool> {
+    if !known.contains_key(key) {
+        let mut statement = db.prepare_cached(
+            "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
+             WHERE e.search_key=?1",
+        )?;
+        let mut rows = statement.query([key])?;
+        let mut paths: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let candidate = read_joined(row, 0, 1)?;
+            let folded = search_key(&candidate.to_string_lossy());
+            paths.entry(folded).or_default().push(candidate);
         }
+        known.insert(key.to_owned(), paths);
     }
-    Ok(false)
+    let folded = search_key(&path.to_string_lossy());
+    let aliases = known[key].get(&folded).into_iter().flatten();
+    Ok(aliases.into_iter().any(|other| same_entry(other, path)))
 }
 
 /// Whether two spellings lead to one file. A case-sensitive folder keeps them apart.
@@ -952,8 +971,8 @@ fn same_entry(first: &Path, second: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn same_entry(_first: &Path, _second: &Path) -> bool {
-    true
+fn same_entry(first: &Path, _second: &Path) -> bool {
+    !matches!(fs::symlink_metadata(first), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
 fn root_id_if_accessible(root: &Path) -> bool {
