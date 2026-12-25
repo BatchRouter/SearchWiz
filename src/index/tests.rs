@@ -445,6 +445,19 @@ fn a_second_spelling_of_an_indexed_file_reconciles() {
             FileChanges::RebuildRequired
         );
     }
+    // The folder can be the part that is spelled in another way.
+    let (upper, lower) = (root.join("Docs"), root.join("docs"));
+    fs::create_dir(&upper).unwrap();
+    file(upper.join("a.txt"));
+    index.refresh_root(&root, &cancel).unwrap();
+    fs::create_dir(&lower).unwrap();
+    file(lower.join("only.txt"));
+    fs::hard_link(upper.join("a.txt"), lower.join("a.txt")).unwrap();
+    let batch = [lower.join("only.txt"), lower.join("a.txt")];
+    assert_eq!(
+        index.apply_file_changes(&batch, &cancel).unwrap(),
+        FileChanges::RebuildRequired
+    );
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

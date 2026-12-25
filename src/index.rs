@@ -581,8 +581,9 @@ impl Index {
                 }
                 if let Some(kind) = kind {
                     writer.insert(*root_id, &path, &key, kind)?;
-                    if let Some(names) = known.get_mut(path.parent().unwrap()) {
-                        names.entry(key).or_default().push(path);
+                    if let Some(paths) = known.get_mut(&key) {
+                        let folded = search_key(&path.to_string_lossy());
+                        paths.entry(folded).or_default().push(path);
                     }
                     tx.execute(
                         "UPDATE roots SET entry_count=entry_count+1 WHERE id=?1",
@@ -928,9 +929,9 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
-/// The indexed names in each folder that a batch adds files to, by search key.
-/// Deleted names can stay in it.
-type KnownNames = HashMap<PathBuf, HashMap<String, Vec<PathBuf>>>;
+/// The indexed files that share a name with one that a batch adds, by search key
+/// and then by the whole path in lower case. Deleted files can stay in it.
+type KnownNames = HashMap<String, HashMap<String, Vec<PathBuf>>>;
 
 // Windows, macOS and some Linux mounts resolve a case-only rename's old spelling
 // too. An existing alias requires enumerating its root to determine the exact
@@ -941,41 +942,23 @@ fn has_case_alias(
     path: &Path,
     key: &str,
 ) -> rusqlite::Result<bool> {
-    let parent = path.parent().unwrap();
-    if !known.contains_key(parent) {
-        let bytes = path_bytes(path);
-        let (stored, _) = indexed_parts(&bytes)?;
+    if !known.contains_key(key) {
         let mut statement = db.prepare_cached(
-            "SELECT e.path, p.path, e.search_key FROM path_parents p
-             CROSS JOIN entries e ON e.parent_id=p.id WHERE p.path=?1",
+            "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
+             WHERE e.search_key=?1",
         )?;
-        let mut rows = statement.query([stored])?;
-        let mut names: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        let mut rows = statement.query([key])?;
+        let mut paths: HashMap<String, Vec<PathBuf>> = HashMap::new();
         while let Some(row) = rows.next()? {
-            let path = read_joined(row, 0, 1)?;
-            names.entry(row.get(2)?).or_default().push(path);
+            let candidate = read_joined(row, 0, 1)?;
+            let folded = search_key(&candidate.to_string_lossy());
+            paths.entry(folded).or_default().push(candidate);
         }
-        known.insert(parent.to_owned(), names);
-    }
-    let names = &known[parent];
-    if !names.is_empty() {
-        // The folder has this spelling in the index, so an alias is beside it.
-        let aliases = names.get(key).into_iter().flatten();
-        return Ok(aliases.into_iter().any(|other| same_entry(other, path)));
+        known.insert(key.to_owned(), paths);
     }
     let folded = search_key(&path.to_string_lossy());
-    let mut statement = db.prepare_cached(
-        "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
-         WHERE e.search_key=?1",
-    )?;
-    let mut rows = statement.query([key])?;
-    while let Some(row) = rows.next()? {
-        let candidate = read_joined(row, 0, 1)?;
-        if search_key(&candidate.to_string_lossy()) == folded && same_entry(&candidate, path) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let aliases = known[key].get(&folded).into_iter().flatten();
+    Ok(aliases.into_iter().any(|other| same_entry(other, path)))
 }
 
 /// Whether two spellings lead to one file. A case-sensitive folder keeps them apart.
@@ -989,7 +972,7 @@ fn same_entry(first: &Path, second: &Path) -> bool {
 
 #[cfg(not(unix))]
 fn same_entry(first: &Path, _second: &Path) -> bool {
-    fs::symlink_metadata(first).is_ok()
+    !matches!(fs::symlink_metadata(first), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
 fn root_id_if_accessible(root: &Path) -> bool {
