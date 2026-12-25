@@ -11,7 +11,7 @@ mod windows_dirs;
 use boundary::Mounts;
 pub use live::IndexProgress;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -227,6 +227,17 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | extra;
         let database = database_path(path)?;
+        if extra.contains(OpenFlags::SQLITE_OPEN_CREATE) && database != Path::new(":memory:") {
+            match create_private_file(&database) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(IndexError::DatabasePath {
+                        path: database,
+                        source: error,
+                    });
+                }
+                _ => {}
+            }
+        }
         let mut db = Connection::open_with_flags(&database, flags)?;
         db.busy_timeout(wal::WRITER_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -489,6 +500,7 @@ impl Index {
         let mounts = Mounts::read();
         let mut seen = HashSet::new();
         let mut changed = 0;
+        let mut known = KnownNames::new();
         {
             let mut writer = EntryWriter::new(&tx)?;
             for path in paths {
@@ -551,8 +563,8 @@ impl Index {
                     continue;
                 }
                 let key = search_key(&name.to_string_lossy());
-                #[cfg(windows)]
-                if old.is_none() && kind.is_some() && has_case_alias(&tx, &path, &key)? {
+                if old.is_none() && kind.is_some() && has_case_alias(&tx, &mut known, &path, &key)?
+                {
                     return Ok(FileChanges::RebuildRequired);
                 }
                 if let Some(old) = old {
@@ -569,6 +581,10 @@ impl Index {
                 }
                 if let Some(kind) = kind {
                     writer.insert(*root_id, &path, &key, kind)?;
+                    if let Some(paths) = known.get_mut(&key) {
+                        let folded = search_key(&path.to_string_lossy());
+                        paths.entry(folded).or_default().push(path);
+                    }
                     tx.execute(
                         "UPDATE roots SET entry_count=entry_count+1 WHERE id=?1",
                         [root_id],
@@ -807,6 +823,20 @@ fn supported_database(version: (i32, i32)) -> bool {
     matches!(version, (APPLICATION_ID, 1..=SCHEMA_VERSION))
 }
 
+/// Reserve a new database file. The index lists every filename in its sources,
+/// so other accounts must not be able to read it whatever the folder allows.
+/// SQLite gives its WAL and shared-memory files the same mode.
+pub(crate) fn create_private_file(path: &Path) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map(drop)
+}
+
 fn database_path(path: &Path) -> Result<PathBuf, IndexError> {
     if path == Path::new(":memory:") {
         return Ok(path.to_path_buf());
@@ -899,24 +929,50 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
-// By default Windows resolves a case-only rename's old spelling too. An
-// existing alias requires enumerating its root to determine the exact names,
-// including on directories where Windows enables case-sensitive lookup.
-#[cfg(windows)]
-fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<bool> {
-    let folded = search_key(&path.to_string_lossy());
-    let mut statement = db.prepare_cached(
-        "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
-         WHERE e.search_key=?1",
-    )?;
-    let mut rows = statement.query([key])?;
-    while let Some(row) = rows.next()? {
-        let candidate = read_joined(row, 0, 1)?;
-        if search_key(&candidate.to_string_lossy()) == folded {
-            return Ok(true);
+/// The indexed files that share a name with one that a batch adds, by search key
+/// and then by the whole path in lower case. Deleted files can stay in it.
+type KnownNames = HashMap<String, HashMap<String, Vec<PathBuf>>>;
+
+// Windows, macOS and some Linux mounts resolve a case-only rename's old spelling
+// too. An existing alias requires enumerating its root to determine the exact
+// names, including on directories where Windows enables case-sensitive lookup.
+fn has_case_alias(
+    db: &Connection,
+    known: &mut KnownNames,
+    path: &Path,
+    key: &str,
+) -> rusqlite::Result<bool> {
+    if !known.contains_key(key) {
+        let mut statement = db.prepare_cached(
+            "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
+             WHERE e.search_key=?1",
+        )?;
+        let mut rows = statement.query([key])?;
+        let mut paths: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let candidate = read_joined(row, 0, 1)?;
+            let folded = search_key(&candidate.to_string_lossy());
+            paths.entry(folded).or_default().push(candidate);
         }
+        known.insert(key.to_owned(), paths);
     }
-    Ok(false)
+    let folded = search_key(&path.to_string_lossy());
+    let aliases = known[key].get(&folded).into_iter().flatten();
+    Ok(aliases.into_iter().any(|other| same_entry(other, path)))
+}
+
+/// Whether two spellings lead to one file. A case-sensitive folder keeps them apart.
+#[cfg(unix)]
+fn same_entry(first: &Path, second: &Path) -> bool {
+    // Named in full: cap-std's trait has methods of the same names.
+    use std::os::unix::fs::MetadataExt as Unix;
+    let id = |path| fs::symlink_metadata(path).map(|entry| (Unix::dev(&entry), Unix::ino(&entry)));
+    matches!((id(first), id(second)), (Ok(first), Ok(second)) if first == second)
+}
+
+#[cfg(not(unix))]
+fn same_entry(first: &Path, _second: &Path) -> bool {
+    !matches!(fs::symlink_metadata(first), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
 fn root_id_if_accessible(root: &Path) -> bool {
@@ -955,10 +1011,10 @@ fn prefix_end(needle: &str) -> Option<String> {
 
 pub(crate) fn normalize_root(path: &Path) -> Result<PathBuf, IndexError> {
     let path = absolute_path(path)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-        // A user-selected folder may be below a standard OS alias such as
-        // /var. Keep the final component for the capability no-follow open.
+        // A user-selected folder may be below an alias such as /var on macOS
+        // or a linked /home. Keep the final component for the no-follow open.
         let parent = fs::canonicalize(parent).map_err(|source| IndexError::Root {
             path: path.clone(),
             source,

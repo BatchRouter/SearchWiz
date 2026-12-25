@@ -63,10 +63,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.6 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.7 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.6'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.6`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.7'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.7`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
@@ -144,7 +144,7 @@ srw status
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
 | `storage move <folder>` | Move the index to a local folder. Quote paths that contain spaces. |
-| `storage move --default` | Move the index back to the default per-user location. |
+| `storage move --default` | Move the index back to the default per-user location. If the custom folder is gone, a new index is built there. |
 | `storage compact` | Reclaim unused space in the current index. Compaction may need temporary free space on the index drive. |
 | `rebuild` | Refresh the index using saved folders. |
 | `background` | Watch folders and update the index in the current terminal. |

@@ -392,16 +392,84 @@ fn database_parent_alias_is_supported_without_following_a_linked_database_leaf()
     ));
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[test]
-fn macos_selected_root_resolves_parent_alias_and_rejects_leaf_link() {
+fn a_second_spelling_of_an_indexed_file_reconciles() {
+    let (_temp, base) = fixture();
+    let root = base.join("scan");
+    fs::create_dir(&root).unwrap();
+    let lower = root.join("report.txt");
+    let upper = root.join("Report.txt");
+    file(&lower);
+    let mut index = Index::open(&base.join("index.sqlite")).unwrap();
+    let cancel = AtomicBool::new(false);
+    index.rebuild(std::slice::from_ref(&root), &cancel).unwrap();
+    // A case-insensitive volume already resolves the new spelling. Elsewhere a
+    // hard link gives one file both names.
+    let insensitive = upper.exists();
+    if insensitive {
+        fs::rename(&lower, &upper).unwrap();
+    } else {
+        fs::hard_link(&lower, &upper).unwrap();
+    }
+    assert_eq!(
+        index.apply_file_changes(&[lower, upper], &cancel).unwrap(),
+        FileChanges::RebuildRequired
+    );
+    index.refresh_root(&root, &cancel).unwrap();
+    assert_eq!(
+        index.stats().unwrap().entries,
+        if insensitive { 1 } else { 2 }
+    );
+    if insensitive {
+        return;
+    }
+    // Both names can also be new, in a folder with other files or an empty one.
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    index.refresh_root(&root, &cancel).unwrap();
+    for folder in [&root, &empty] {
+        let (lower, upper) = (folder.join("new.txt"), folder.join("New.txt"));
+        file(&lower);
+        fs::hard_link(&lower, &upper).unwrap();
+        let other = folder.join("other.txt");
+        file(&other);
+        assert_eq!(
+            index
+                .apply_file_changes(std::slice::from_ref(&other), &cancel)
+                .unwrap(),
+            FileChanges::Applied { changed: 1 }
+        );
+        assert_eq!(
+            index.apply_file_changes(&[lower, upper], &cancel).unwrap(),
+            FileChanges::RebuildRequired
+        );
+    }
+    // The folder can be the part that is spelled in another way.
+    let (upper, lower) = (root.join("Docs"), root.join("docs"));
+    fs::create_dir(&upper).unwrap();
+    file(upper.join("a.txt"));
+    index.refresh_root(&root, &cancel).unwrap();
+    fs::create_dir(&lower).unwrap();
+    file(lower.join("only.txt"));
+    fs::hard_link(upper.join("a.txt"), lower.join("a.txt")).unwrap();
+    let batch = [lower.join("only.txt"), lower.join("a.txt")];
+    assert_eq!(
+        index.apply_file_changes(&batch, &cancel).unwrap(),
+        FileChanges::RebuildRequired
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn selected_root_resolves_parent_alias_and_rejects_leaf_link() {
     use std::os::unix::fs::symlink;
 
     let (_temp, base) = fixture();
     let physical = base.join("physical");
     let files = physical.join("files");
     fs::create_dir_all(&files).unwrap();
-    file(files.join("macos-proof.txt"));
+    file(files.join("alias-proof.txt"));
     let alias = base.join("alias");
     symlink(&physical, &alias).unwrap();
     let mut index = Index::open(&base.join("index.sqlite")).unwrap();
@@ -414,13 +482,33 @@ fn macos_selected_root_resolves_parent_alias_and_rejects_leaf_link() {
         1
     );
     assert_eq!(
-        index.search("macos-proof", 10).unwrap()[0].path,
-        files.join("macos-proof.txt")
+        index.search("alias-proof", 10).unwrap()[0].path,
+        files.join("alias-proof.txt")
     );
     assert!(matches!(
         index.rebuild(&[alias], &cancel),
         Err(IndexError::Root { .. })
     ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_database_is_private_even_in_a_readable_folder() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_temp, base) = fixture();
+    let state = base.join("shared-state");
+    fs::create_dir(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
+    let _index = Index::open(&state.join("index.sqlite")).unwrap();
+    let mut files = 0;
+    for entry in fs::read_dir(&state).unwrap() {
+        let entry = entry.unwrap();
+        let mode = entry.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{:?} is {mode:o}", entry.file_name());
+        files += 1;
+    }
+    assert!(files >= 1);
 }
 
 #[cfg(unix)]

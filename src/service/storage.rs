@@ -13,8 +13,8 @@ use super::{
     ServiceError, Settings, StoredSettings, db_path_for, load_stored_settings, lock_writer,
     write_atomic, write_settings_file,
 };
-use crate::index::Index;
 use crate::index::boundary::Mounts;
+use crate::index::{Index, create_private_file};
 use crate::native_paths::Encoded;
 
 const SIDECARS: &[&str] = &["-wal", "-shm", "-journal"];
@@ -27,6 +27,31 @@ pub fn compact_configured_index(dir: &Path) -> Result<(), ServiceError> {
     let path = existing_database_path(dir, &load_stored_settings(dir)?)?;
     Index::open_existing(&path)?.compact_in_place(Arc::new(AtomicBool::new(false)))?;
     Ok(())
+}
+
+/// Keep a database that SQLite cannot read under a new name and leave an empty
+/// file in its place. The caller holds the writer lock.
+pub(super) fn set_damaged_index_aside(dir: &Path) -> io::Result<PathBuf> {
+    let path = existing_database_path(dir, &load_stored_settings(dir)?)?;
+    let mut number = 1;
+    let aside = loop {
+        let aside = sidecar(&path, &format!(".damaged-{number}"));
+        if !exists(&aside)? {
+            break aside;
+        }
+        number += 1;
+    };
+    fs::rename(&path, &aside)?;
+    // SQLite finds these by the database name, so they move along.
+    for suffix in SIDECARS {
+        match fs::rename(sidecar(&path, suffix), sidecar(&aside, suffix)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    // A custom store is never created on open, so reserve the new file here.
+    create_private_file(&path)?;
+    Ok(aside)
 }
 
 /// Writers may initialize the default store but must never recreate a missing
@@ -48,15 +73,23 @@ pub(super) fn existing_database_path(dir: &Path, stored: &StoredSettings) -> io:
 pub(super) fn validate_storage_destination(dir: &Path, settings: &Settings) -> io::Result<()> {
     let destination = resolve_database_path(dir, settings, Store::Probe)?;
     let current = load_stored_settings(dir)?;
-    if existing_database_path(dir, &current).is_ok_and(|source| source == destination) {
-        return Ok(());
+    match existing_database_path(dir, &current) {
+        Ok(source) if source == destination => return Ok(()),
+        Err(error) if lost_to_default(&error, settings) => return Ok(()),
+        _ => {}
     }
     validate_destination(&destination, settings.index_directory.is_some())
 }
 
 /// The caller holds the profile's writer lock through publication and cleanup.
 pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) -> io::Result<()> {
-    let source = existing_database_path(dir, current)?;
+    let source = match existing_database_path(dir, current) {
+        // The default location needs nothing from the lost folder.
+        Err(error) if lost_to_default(&error, next) => {
+            return write_settings_file(dir, next, None);
+        }
+        source => source?,
+    };
     let destination = resolve_database_path(dir, next, Store::Create)?;
     if source == destination {
         return write_settings_file(dir, next, current.index_store_id.clone());
@@ -84,12 +117,7 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
         source_revision_unchanged = false;
         // Reserve the pathname before opening SQLite, including when another
         // independent profile is concurrently selecting this same folder.
-        drop(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)?,
-        );
+        create_private_file(&destination)?;
         let undo = Rollback::new(&destination)?;
         drop(Index::open(&destination).map_err(io::Error::other)?);
         undo
@@ -143,6 +171,11 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
         }
     }
     Ok(())
+}
+
+/// The current index cannot be found and the default location is wanted instead.
+fn lost_to_default(error: &io::Error, next: &Settings) -> bool {
+    next.index_directory.is_none() && error.kind() == io::ErrorKind::NotFound
 }
 
 pub(super) fn retained_copy(dir: &Path) -> io::Result<Option<PathBuf>> {
@@ -309,11 +342,37 @@ fn resolve_database_path(dir: &Path, settings: &Settings, mode: Store) -> io::Re
             ),
         ));
     }
+    #[cfg(unix)]
+    if mode == Store::Create {
+        require_own_folder(&managed, &metadata)?;
+    }
     let database = managed.join(path.file_name().unwrap());
     if mode == Store::Existing && !exists(&database)? {
         return Err(unavailable(&database));
     }
     Ok(database)
+}
+
+/// A shared parent folder can already hold a managed folder made by another
+/// account, which would then control the index. Comparing with a file created
+/// there also works on filesystems that report one fixed owner for everything.
+#[cfg(unix)]
+fn require_own_folder(managed: &Path, metadata: &Metadata) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let probe = tempfile::tempfile_in(managed)
+        .and_then(|file| file.metadata())
+        .map_err(|error| storage_error(managed, error))?;
+    if probe.uid() != metadata.uid() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "The managed index folder belongs to another user: {}",
+                managed.display()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn reject_network(mounts: &Mounts, path: &Path) -> io::Result<()> {
@@ -754,6 +813,26 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_custom_folder_can_be_left_for_the_default() {
+        let fixture = tempfile::tempdir().unwrap();
+        let state = fixture.path().join("state");
+        let drive = fixture.path().join("drive");
+        fs::create_dir(&drive).unwrap();
+        let custom = Settings {
+            index_directory: Some(drive.clone()),
+            ..Settings::default()
+        };
+        save_settings(&state, &custom).unwrap();
+        fs::remove_dir_all(&drive).unwrap();
+        assert!(configured_db_path(&state).is_err());
+
+        validate_storage_destination(&state, &Settings::default()).unwrap();
+        save_settings(&state, &Settings::default()).unwrap();
+        assert_eq!(load_settings(&state).unwrap(), Settings::default());
+        refresh_once(&state, &[], &AtomicBool::new(false)).unwrap();
+    }
+
+    #[test]
     fn custom_storage_is_claimed_before_indexing_and_never_recreated_when_missing() {
         let fixture = tempfile::tempdir().unwrap();
         let state = fixture.path().join("state");
@@ -786,6 +865,36 @@ mod tests {
             io::ErrorKind::NotFound
         );
         assert_eq!(load_settings(&state).unwrap(), next);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_managed_folder_owned_by_another_user_is_refused() {
+        use std::os::unix::fs::chown;
+
+        let (fixture, state, settings) = indexed_fixture();
+        let managed = fixture.path().join(".findwiz-index");
+        fs::create_dir(&managed).unwrap();
+        let next = Settings {
+            index_directory: Some(fixture.path().to_owned()),
+            ..settings.clone()
+        };
+        // Only root can give a folder away, so other accounts skip this half.
+        if chown(&managed, Some(65534), None).is_ok() {
+            assert_eq!(
+                save_settings(&state, &next).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(load_settings(&state).unwrap(), settings);
+            assert!(fs::read_dir(&managed).unwrap().next().is_none());
+            fs::remove_dir(&managed).unwrap();
+            fs::create_dir(&managed).unwrap();
+        }
+        // An empty folder of our own remains usable, as after moving away.
+        save_settings(&state, &next).unwrap();
+        // The stored path is resolved, and macOS reaches its temporary folder through a link.
+        let managed = managed.canonicalize().unwrap();
+        assert!(configured_db_path(&state).unwrap().starts_with(&managed));
     }
 
     #[test]

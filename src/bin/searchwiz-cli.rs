@@ -195,6 +195,10 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
         "roots" if args.len() == 1 && args[0] == "suggested" => roots(&service::suggested_roots()),
         "status" if args.is_empty() => status(&dir)?,
         "storage" => storage(&dir, args, options.default_storage)?,
+        "background" if args.is_empty() && service::background_running(&dir)? => Output {
+            data: json!({"background_running": true}),
+            text: "A SearchWiz watcher is already running.".into(),
+        },
         "background" if args.is_empty() => {
             service::run_background(&dir, &cancel)?;
             return Ok(None);
@@ -257,6 +261,9 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
         service::compact_configured_index(dir)?;
     }
     let mut settings = service::load_settings(dir)?;
+    let lost = default_storage
+        && service::configured_db_path(dir)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
     if let Some(destination) = destination {
         let mut next = settings.clone();
         next.index_directory = destination;
@@ -279,6 +286,11 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
             safe_text(&database.to_string_lossy()),
         ),
     };
+    if lost {
+        output.text.push_str(
+            "\nThe previous index could not be reached. The background watcher builds a new one, or run srw rebuild.",
+        );
+    }
     if compact {
         output.data["compacted"] = json!(true);
         output.text.push_str("\nIndex compacted.");
@@ -466,6 +478,20 @@ mod tests {
         let output = search(&state, "sample", 3).unwrap();
         assert_eq!(output.data, json!({"results": []}));
         assert!(!state.exists());
+    }
+
+    #[test]
+    fn background_says_when_a_watcher_is_already_running() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = std::fs::File::create(temp.path().join("background.lock")).unwrap();
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
+        let output = run(&Options {
+            state: Some(temp.path().to_owned()),
+            ..parse(vec!["background".into()]).unwrap()
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(output.text, "A SearchWiz watcher is already running.");
     }
 
     #[test]
