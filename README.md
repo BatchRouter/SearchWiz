@@ -63,10 +63,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.7 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.8 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.7'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.7`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.8'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.8`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
@@ -174,7 +174,7 @@ Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification a
 
 In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
 
-Choose **Open SearchWiz** in quick search or from the notification-area icon’s right-click menu to show the full window. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Choose the cogwheel in quick search to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 
@@ -204,6 +204,8 @@ cargo build --locked --release --no-default-features --bin searchwiz-cli --bin s
 The second command builds just the command line. Binaries are written to `target/release` by default.
 
 <a name="spacewiz"></a>
+
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
 
 ## The Wiz family
 
