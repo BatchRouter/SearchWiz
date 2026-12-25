@@ -50,15 +50,19 @@ fn launch_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Lau
                     .map_err(|_| "The query must be valid Unicode.")?,
             )
         }
-        Some(_) => return Err("Usage: searchwiz [--search QUERY | --background]"),
+        Some(_) => return Err("Usage: searchwiz [--search QUERY | --background | --version]"),
     };
     if args.next().is_some() {
-        return Err("Usage: searchwiz [--search QUERY | --background]");
+        return Err("Usage: searchwiz [--search QUERY | --background | --version]");
     }
     Ok(launch)
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::args_os().skip(1).eq(["--version"]) {
+        println!("searchwiz {}", env!("CARGO_PKG_VERSION"));
+        return std::process::ExitCode::SUCCESS;
+    }
     let launch = match launch_arguments(std::env::args_os().skip(1)) {
         Ok(launch) => launch,
         Err(error) => {

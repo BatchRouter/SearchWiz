@@ -92,7 +92,7 @@
         <p class="hero-description">Remember part of a filename? Find its path from your desktop or terminal with a local index of the folders you choose.</p>
         <div class="ewz-panel">
           <a class="button ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-          <p class="ewz-platforms">Windows x64 · macOS Intel and Apple Silicon · Linux x64</p>
+          <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
           <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick SearchWiz and choose Install. You can also use a native download below.</p>
           <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
         </div>
@@ -170,37 +170,44 @@ srw --json search "report"</code></pre>
         <div class="download-heading"><h2 id="download">Install SearchWiz</h2><p>The commands verify the package’s SHA-256 hash before installing for your account.</p></div>
         <div class="ewz-panel">
           <a class="button ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-          <p class="ewz-platforms">Windows x64 · macOS Intel and Apple Silicon · Linux x64</p>
-          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick SearchWiz and choose Install. You can also use a native download below.</p>
+          <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
+          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick SearchWiz and choose Install. You can also open <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz">SearchWiz-Setup.ewz</a>, which installs only SearchWiz on every system, or use a native download below.</p>
           <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
         </div>
         <div class="download-grid">
           <article class="download-card">
-            <h3>Windows x64</h3>
+            <h3>Windows</h3>
             <p>Run in Windows PowerShell 5.1 or PowerShell 7.</p>
             <pre class="install-command"><code>irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex</code></pre>
-            <a class="download-primary" href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe">Windows setup <small>EXE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip">Portable ZIP <small>ZIP</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe" class="download-primary">Windows setup for x64 <small>EXE</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-setup.exe">Windows setup for ARM64 <small>EXE</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip">Portable for x64 <small>ZIP</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-portable.zip">Portable for ARM64 <small>ZIP</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.ps1">PowerShell installer <small>PS1</small></a>
           </article>
           <article class="download-card">
             <h3>macOS</h3>
-            <p>Run in Terminal with <code>curl</code>. Requires macOS 12 or later on Apple Silicon or Intel.</p>
+            <p>Run in Terminal with <code>curl</code>. Requires macOS 11 or later on Apple Silicon or Intel.</p>
             <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg" class="download-primary">Universal disk image <small>DMG</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.pkg">Universal package <small>PKG</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg">Apple Silicon disk image <small>DMG</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg">Intel disk image <small>DMG</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz">Portable for Apple Silicon <small>TAR.GZ</small></a>
             <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz">Portable for Intel <small>TAR.GZ</small></a>
           </article>
           <article class="download-card">
-            <h3>Linux x64</h3>
+            <h3>Linux</h3>
             <p>Run in a terminal with <code>curl</code>, <code>sh</code>, <code>tar</code>, and <code>sha256sum</code> or <code>shasum</code>.</p>
             <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb" class="download-primary">Debian and Ubuntu <small>DEB</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm">Fedora <small>RPM</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage">Portable app <small>APPIMAGE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz">Portable archive <small>TAR.GZ</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb" class="download-primary">Debian and Ubuntu, x64 <small>DEB</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm">Fedora, x64 <small>RPM</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage">Portable app, x64 <small>APPIMAGE</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz">Portable archive, x64 <small>TAR.GZ</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.deb">Debian and Ubuntu, ARM64 <small>DEB</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.rpm">Fedora, ARM64 <small>RPM</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.AppImage">Portable app, ARM64 <small>APPIMAGE</small></a>
+            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.tar.gz">Portable archive, ARM64 <small>TAR.GZ</small></a>
           </article>
         </div>
         <div class="release-links"><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh">Download the shell installer</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest">Release notes</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS">SHA-256 checksums</a><a href="https://github.com/BatchRouter/SearchWiz#upgrade-from-findwiz">Upgrade from FindWiz</a><a href="https://github.com/BatchRouter/SearchWiz#install">Setup instructions</a></div>
