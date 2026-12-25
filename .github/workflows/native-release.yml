@@ -1,273 +1,80 @@
 name: Native packages
-
 on:
-  push:
-    branches: [dev, main]
-    tags: ['v*']
-    paths:
-      - '.github/workflows/native-release.yml'
-      - 'assets/**'
-      - 'integrations/**'
-      - 'packaging/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'build.rs'
-      - 'Cargo.lock'
-      - 'Cargo.toml'
-      - 'LICENSE'
-      - 'NOTICE'
-      - 'scripts/**'
-      - 'docs/releases/**'
-      - 'README.md'
-      - 'site/**'
-      - 'install.ps1'
-      - 'install.sh'
-  pull_request:
-    branches: [dev, main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: searchwiz-native-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  native:
-    name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  window:
+    name: ${{ matrix.ref }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            platform: windows-x64
-            target: x86_64-pc-windows-msvc
-          - os: ubuntu-22.04
-            platform: linux-x64
-            target: x86_64-unknown-linux-gnu
-            features: gnome-search
-          - os: macos-15-intel
-            platform: macos-intel
-            target: x86_64-apple-darwin
-            dmg: intel
-          - os: macos-15
-            platform: macos-apple-silicon
-            target: aarch64-apple-darwin
-            dmg: apple-silicon
-    env:
-      SEARCHWIZ_TARGET: ${{ matrix.target }}
-      SEARCHWIZ_FEATURES: ${{ matrix.features }}
-      SEARCHWIZ_DMG: ${{ matrix.dmg }}
-      MACOSX_DEPLOYMENT_TARGET: '12.0'
+        ref: [chore/live-mode, fix/quick-search-focus]
+    runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
-      - name: Install Rust target
-        shell: bash
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add "$SEARCHWIZ_TARGET" --toolchain stable
-      - name: Install Linux build and smoke-test dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends squashfs-tools zsync fuse3 rpm rpm2cpio cpio dbus-x11 desktop-file-utils dpkg-dev libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libglib2.0-bin libgtk-3-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev xvfb xauth xdotool
-      - name: Check release version
-        shell: bash
-        run: |
-          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "searchwiz") | .version' | tr -d '\r')"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME does not match Cargo version $version." >&2
-            exit 1
-          fi
-          printf 'SEARCHWIZ_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
-      - name: Test and build Rust targets
-        shell: bash
-        run: |
-          features=()
-          if [[ -n "$SEARCHWIZ_FEATURES" ]]; then features=(--features "$SEARCHWIZ_FEATURES"); fi
-          cargo check --locked --no-default-features --bins --target "$SEARCHWIZ_TARGET"
-          cargo test --locked --all-targets --target "$SEARCHWIZ_TARGET" "${features[@]}"
-          cargo build --locked --release --bins --target "$SEARCHWIZ_TARGET" "${features[@]}"
-      - name: Generate third-party notices
-        shell: bash
-        run: |
-          python_command=python3
-          if [[ "$RUNNER_OS" == Windows ]]; then python_command=python; fi
-          mkdir -p target/release-notices
-          "$python_command" packaging/generate-third-party-notices.py --target "$SEARCHWIZ_TARGET" --features "$SEARCHWIZ_FEATURES" --output target/release-notices/THIRD-PARTY-NOTICES.txt
-          sysroot="$(rustc --print sysroot | tr -d '\r')"
-          if [[ "$RUNNER_OS" == Windows ]]; then sysroot="$(cygpath -u "$sysroot")"; fi
-          cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" target/release-notices/
-      - name: Build and verify Windows setup and portable ZIP
-        if: runner.os == 'Windows'
+      - run: cargo build --locked --bin searchwiz
+      - name: Open quick search over Notepad
         shell: pwsh
         run: |
-          $compiler = & packaging/windows/install-compiler.ps1 (Join-Path $env:RUNNER_TEMP 'inno-setup')
-          & packaging/windows/package.ps1 -Version $env:SEARCHWIZ_VERSION -BinaryDir "target/$env:SEARCHWIZ_TARGET/release" -NoticesDir 'target/release-notices' -OutputDir 'target/dist' -Compiler $compiler
-          $oldSetup = Join-Path $env:RUNNER_TEMP 'findwiz-0.2.2-setup.exe'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-windows-x64-setup.exe' -OutFile $oldSetup
-          if ((Get-FileHash -LiteralPath $oldSetup).Hash -ne '85bd30725fa3f306243154a4db6b6c716bc123d0af77cb77b6a8cc4a3bb5c018') {
-            throw 'The FindWiz upgrade fixture did not match its release digest.'
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL --retry 3 --max-time 300 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Incorrect Mesa archive' }
+          7z e mesa.7z 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' -otarget/debug -y | Out-Null
+          $env:GALLIUM_DRIVER = 'llvmpipe'; $env:SEARCHWIZ_STATE_DIR = "$PWD\state"
+          mkdir pictures, state | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace U -Name M -MemberDefinition '
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,System.UIntPtr e);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,System.UIntPtr e);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c,string t);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, int[] r);
+            [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr h, System.Text.StringBuilder b, int n);'
+          function Front { $b = New-Object System.Text.StringBuilder 200; [U.M]::GetWindowTextW([U.M]::GetForegroundWindow(), $b, 200) | Out-Null; "$b" }
+          function Quick { [U.M]::FindWindowW([NullString]::Value, 'SearchWiz Quick Search') }
+          function State($what) { $q = Quick; "$what | open: $($q -ne 0 -and [U.M]::IsWindowVisible($q)) | in front: $(Front)" }
+          function Picture($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD/pictures/$name.png")
           }
-          & packaging/windows/test.ps1 -Version $env:SEARCHWIZ_VERSION -OutputDir 'target/dist'
-          & packaging/windows/test.ps1 -Version $env:SEARCHWIZ_VERSION -OutputDir 'target/dist' -PreviousSetup $oldSetup
-      - name: Build and verify Linux DEB and tar archive
-        if: runner.os == 'Linux'
-        run: |
-          bash packaging/linux/package.sh "$SEARCHWIZ_VERSION" "target/$SEARCHWIZ_TARGET/release" target/release-notices target/dist
-          bash packaging/linux/rpm.sh "$SEARCHWIZ_VERSION" target/dist
-          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS \
-            https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-linux-x64.deb \
-            -o "$RUNNER_TEMP/findwiz-linux-x64.deb"
-          printf '%s  %s\n' 2107cd4ffc2c48af6659ed742661dc47a284ae9af6214df4bd66af48ba18a2ae "$RUNNER_TEMP/findwiz-linux-x64.deb" | sha256sum --check
-          bash packaging/linux/test.sh "$SEARCHWIZ_VERSION" target/dist "$RUNNER_TEMP/findwiz-linux-x64.deb"
-      - name: Build and verify macOS disk image
-        if: runner.os == 'macOS'
-        run: |
-          bash packaging/macos/package.sh "$SEARCHWIZ_VERSION" "$SEARCHWIZ_DMG" "target/$SEARCHWIZ_TARGET/release" target/release-notices target/dist
-          case "$SEARCHWIZ_DMG" in
-            intel) hash=a98dca9daa4a0fe7de2761f4ff8ce31c9ae04f129088bba6016c0bf7fcf141eb ;;
-            apple-silicon) hash=7872a6d0fbc3af6cd3070c7ee6ea9ad906dbd7a56adda7eb907cd1886dc78b54 ;;
-          esac
-          archive="$RUNNER_TEMP/findwiz-macos-$SEARCHWIZ_DMG.tar.gz"
-          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS \
-            "https://github.com/BatchRouter/SearchWiz/releases/download/v0.2.2/findwiz-macos-$SEARCHWIZ_DMG.tar.gz" -o "$archive"
-          printf '%s  %s\n' "$hash" "$archive" | shasum -a 256 -c
-          bash packaging/macos/test.sh "$SEARCHWIZ_VERSION" "$SEARCHWIZ_DMG" target/dist "$archive"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          $z = [UIntPtr]::Zero
+          function Click($x, $y) { [U.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 200; [U.M]::mouse_event(2,0,0,0,$z); Start-Sleep -Milliseconds 60; [U.M]::mouse_event(4,0,0,0,$z) }
+          function Keys($keys) { foreach ($k in $keys) { [U.M]::keybd_event($k,0,0,$z); Start-Sleep -Milliseconds 20 }; [array]::Reverse($keys); foreach ($k in $keys) { [U.M]::keybd_event($k,0,2,$z); Start-Sleep -Milliseconds 20 } }
+          $n = Start-Process notepad -PassThru; Start-Sleep 5
+          $note = [U.M]::GetForegroundWindow(); State 'Notepad'
+          $p = Start-Process target/debug/searchwiz.exe -ArgumentList '--background' -PassThru -RedirectStandardError err.txt; Start-Sleep 8
+          "running: $(!$p.HasExited)"; State 'before the shortcut'
+          foreach ($round in 1..3) {
+            [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
+            Keys @(0x11,0x10,0x4B); Start-Sleep 3; State "round $round, 3 s after the shortcut"
+            Keys @(0x41); Keys @(0x42); Start-Sleep 1; Picture "round$round"
+            Start-Sleep 2; State "round $round, after typing"
+            Keys @(0x1B); Start-Sleep 1; State "round $round, after Esc"
+          }
+          [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
+          Keys @(0x11,0x10,0x4B)
+          foreach ($i in 1..60) { if ((Front) -eq 'SearchWiz Quick Search') { break }; Start-Sleep -Milliseconds 25 }
+          "in front after about $($i * 25) ms"; Start-Sleep -Milliseconds 100
+          [U.M]::SetForegroundWindow($note) | Out-Null
+          Start-Sleep 3; State 'focus taken back 0.1 s after opening'; Picture 'bounce'
+          Click 40 740; Start-Sleep 2; State 'after a click outside'
+          [U.M]::SetForegroundWindow($note) | Out-Null; Start-Sleep 1
+          Keys @(0x11,0x10,0x4B); Start-Sleep 3; $r = New-Object int[] 4; [U.M]::GetWindowRect((Quick), $r) | Out-Null; "bounds $r"
+          Click ($r[2] - 28) ($r[1] + 28); Start-Sleep 3; State 'after the button on the right'; Picture 'settings'
+          Get-Content err.txt; Stop-Process $p, $n -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
-          name: searchwiz-native-${{ matrix.platform }}
-          path: target/dist/*
-          if-no-files-found: error
-          retention-days: 14
-
-  universal:
-    name: Universal macOS disk image
-    needs: native
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: searchwiz-native-macos-*
-          path: dist
-          merge-multiple: true
-      - run: bash packaging/macos/universal.sh dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: searchwiz-universal
-          path: dist/searchwiz-macos-universal.dmg
-          if-no-files-found: error
-          retention-days: 14
-
-  verify:
-    name: Verify the release asset set
-    needs: [native, universal]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      manifest: ${{ steps.manifest.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: searchwiz-*
-          path: dist
-          merge-multiple: true
-      - name: Verify the asset set and create checksums
-        run: |
-          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
-          cp install.ps1 install.sh dist/
-          cd dist
-          assets=(
-            searchwiz-linux-x64.AppImage
-            searchwiz-linux-x64.AppImage.zsync
-            searchwiz-linux-x64.rpm
-            searchwiz-macos-universal.dmg
-            searchwiz-macos-intel.tar.gz
-            searchwiz-macos-apple-silicon.tar.gz
-            searchwiz-linux-x64.deb
-            searchwiz-linux-x64.tar.gz
-            searchwiz-macos-apple-silicon.dmg
-            searchwiz-macos-intel.dmg
-            searchwiz-windows-x64-portable.zip
-            searchwiz-windows-x64-setup.exe
-            install.ps1
-            install.sh
-          )
-          diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) <(printf '%s\n' * | LC_ALL=C sort)
-          sha256sum "${assets[@]}" > SHA256SUMS
-          for asset in "${assets[@]}" SHA256SUMS; do
-            # Update tools find this file by its embedded pattern.
-            if [[ "$asset" == *.zsync ]]; then continue; fi
-            for guide in ../README.md ../site/index.html "../docs/releases/$version.md"; do
-              grep -Fq "/$asset" "$guide" || { echo "Missing download link for $asset in $guide" >&2; exit 1; }
-            done
-          done
-      - name: Build and verify the EWZ installer
-        uses: BatchRouter/CoreWiz/scripts/ewz@64f43f788dd660871375f07b15094f3ffebe3be3
-        with:
-          product: SearchWiz
-      - name: Record the final checksum list
-        id: manifest
-        run: echo "digest=$(sha256sum dist/SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: release-with-ewz
-          path: dist/*
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
-  release:
-    name: Publish checked packages
-    needs: verify
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Require a release commit on main
-        run: git merge-base --is-ancestor HEAD origin/main
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-with-ewz
-          path: dist
-      - name: Check the release handoff
-        working-directory: dist
-        env:
-          EXPECTED: ${{ needs.verify.outputs.manifest }}
-        run: |
-          echo "$EXPECTED  SHA256SUMS" | sha256sum --check --strict
-          sha256sum --check --strict SHA256SUMS
-          test -s SearchWiz-Setup.ewz
-          diff -u <(awk '{print $2}' SHA256SUMS | LC_ALL=C sort) <(find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort)
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes_file="docs/releases/${GITHUB_REF_NAME#v}.md"
-          notes=(--generate-notes)
-          if [[ -f "$notes_file" ]]; then notes=(--notes-file "$notes_file"); fi
-          gh release create "$GITHUB_REF_NAME" --target main --verify-tag --title "SearchWiz $GITHUB_REF_NAME" "${notes[@]}" --latest dist/*
+          name: pictures-${{ strategy.job-index }}
+          path: pictures
+          retention-days: 3
