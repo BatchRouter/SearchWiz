@@ -421,6 +421,30 @@ fn a_second_spelling_of_an_indexed_file_reconciles() {
         index.stats().unwrap().entries,
         if insensitive { 1 } else { 2 }
     );
+    if insensitive {
+        return;
+    }
+    // Both names can also be new, in a folder with other files or an empty one.
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    index.refresh_root(&root, &cancel).unwrap();
+    for folder in [&root, &empty] {
+        let (lower, upper) = (folder.join("new.txt"), folder.join("New.txt"));
+        file(&lower);
+        fs::hard_link(&lower, &upper).unwrap();
+        let other = folder.join("other.txt");
+        file(&other);
+        assert_eq!(
+            index
+                .apply_file_changes(std::slice::from_ref(&other), &cancel)
+                .unwrap(),
+            FileChanges::Applied { changed: 1 }
+        );
+        assert_eq!(
+            index.apply_file_changes(&[lower, upper], &cancel).unwrap(),
+            FileChanges::RebuildRequired
+        );
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

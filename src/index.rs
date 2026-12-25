@@ -11,7 +11,7 @@ mod windows_dirs;
 use boundary::Mounts;
 pub use live::IndexProgress;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -500,6 +500,7 @@ impl Index {
         let mounts = Mounts::read();
         let mut seen = HashSet::new();
         let mut changed = 0;
+        let mut known = KnownNames::new();
         {
             let mut writer = EntryWriter::new(&tx)?;
             for path in paths {
@@ -562,7 +563,8 @@ impl Index {
                     continue;
                 }
                 let key = search_key(&name.to_string_lossy());
-                if old.is_none() && kind.is_some() && has_case_alias(&tx, &path, &key)? {
+                if old.is_none() && kind.is_some() && has_case_alias(&tx, &mut known, &path, &key)?
+                {
                     return Ok(FileChanges::RebuildRequired);
                 }
                 if let Some(old) = old {
@@ -579,6 +581,9 @@ impl Index {
                 }
                 if let Some(kind) = kind {
                     writer.insert(*root_id, &path, &key, kind)?;
+                    if let Some(names) = known.get_mut(path.parent().unwrap()) {
+                        names.entry(key).or_default().push(path);
+                    }
                     tx.execute(
                         "UPDATE roots SET entry_count=entry_count+1 WHERE id=?1",
                         [root_id],
@@ -923,10 +928,41 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
+/// The indexed names in each folder that a batch adds files to, by search key.
+/// Deleted names can stay in it.
+type KnownNames = HashMap<PathBuf, HashMap<String, Vec<PathBuf>>>;
+
 // Windows, macOS and some Linux mounts resolve a case-only rename's old spelling
 // too. An existing alias requires enumerating its root to determine the exact
 // names, including on directories where Windows enables case-sensitive lookup.
-fn has_case_alias(db: &Connection, path: &Path, key: &str) -> rusqlite::Result<bool> {
+fn has_case_alias(
+    db: &Connection,
+    known: &mut KnownNames,
+    path: &Path,
+    key: &str,
+) -> rusqlite::Result<bool> {
+    let parent = path.parent().unwrap();
+    if !known.contains_key(parent) {
+        let bytes = path_bytes(path);
+        let (stored, _) = indexed_parts(&bytes)?;
+        let mut statement = db.prepare_cached(
+            "SELECT e.path, p.path, e.search_key FROM path_parents p
+             CROSS JOIN entries e ON e.parent_id=p.id WHERE p.path=?1",
+        )?;
+        let mut rows = statement.query([stored])?;
+        let mut names: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let path = read_joined(row, 0, 1)?;
+            names.entry(row.get(2)?).or_default().push(path);
+        }
+        known.insert(parent.to_owned(), names);
+    }
+    let names = &known[parent];
+    if !names.is_empty() {
+        // The folder has this spelling in the index, so an alias is beside it.
+        let aliases = names.get(key).into_iter().flatten();
+        return Ok(aliases.into_iter().any(|other| same_entry(other, path)));
+    }
     let folded = search_key(&path.to_string_lossy());
     let mut statement = db.prepare_cached(
         "SELECT e.path, p.path FROM entries e CROSS JOIN path_parents p ON p.id=e.parent_id
@@ -952,8 +988,8 @@ fn same_entry(first: &Path, second: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn same_entry(_first: &Path, _second: &Path) -> bool {
-    true
+fn same_entry(first: &Path, _second: &Path) -> bool {
+    fs::symlink_metadata(first).is_ok()
 }
 
 fn root_id_if_accessible(root: &Path) -> bool {
