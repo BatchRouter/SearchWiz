@@ -169,31 +169,33 @@ impl SearchWiz {
     }
 
     fn header(&mut self, root_ui: &mut Ui) {
-        Header::new(Product::SearchWiz).show_inside(root_ui, |bar| {
-            bar.trailing(|ui| {
-                if ui
-                    .add_enabled(!self.picker_open, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Settings (Ctrl+, / Cmd+,)")
-                    .clicked()
-                {
-                    self.open_preferences();
-                }
-                if !self.settings.roots.is_empty()
-                    && ui
-                        .add_enabled(
-                            !self.settings_pending
-                                && !self.refresh_pending
-                                && self.awaiting_update.is_none()
-                                && self.checking.is_none()
-                                && self.progress.is_none(),
-                            Button::secondary(Icon::Index, "Rebuild index"),
-                        )
+        Header::new(Product::SearchWiz)
+            .window()
+            .show_inside(root_ui, |bar| {
+                bar.trailing(|ui| {
+                    if ui
+                        .add_enabled(!self.picker_open, Button::quiet(Icon::Settings, "Settings"))
+                        .on_hover_text("Settings (Ctrl+, / Cmd+,)")
                         .clicked()
-                {
-                    self.request_rebuild();
-                }
+                    {
+                        self.open_preferences();
+                    }
+                    if !self.settings.roots.is_empty()
+                        && ui
+                            .add_enabled(
+                                !self.settings_pending
+                                    && !self.refresh_pending
+                                    && self.awaiting_update.is_none()
+                                    && self.checking.is_none()
+                                    && self.progress.is_none(),
+                                Button::secondary(Icon::Index, "Rebuild index"),
+                            )
+                            .clicked()
+                    {
+                        self.request_rebuild();
+                    }
+                });
             });
-        });
     }
 
     fn search_field(&mut self, ui: &mut Ui) {

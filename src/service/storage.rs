@@ -29,6 +29,31 @@ pub fn compact_configured_index(dir: &Path) -> Result<(), ServiceError> {
     Ok(())
 }
 
+/// Keep a database that SQLite cannot read under a new name and leave an empty
+/// file in its place. The caller holds the writer lock.
+pub(super) fn set_damaged_index_aside(dir: &Path) -> io::Result<PathBuf> {
+    let path = existing_database_path(dir, &load_stored_settings(dir)?)?;
+    let mut number = 1;
+    let aside = loop {
+        let aside = sidecar(&path, &format!(".damaged-{number}"));
+        if !exists(&aside)? {
+            break aside;
+        }
+        number += 1;
+    };
+    fs::rename(&path, &aside)?;
+    // SQLite finds these by the database name, so they move along.
+    for suffix in SIDECARS {
+        match fs::rename(sidecar(&path, suffix), sidecar(&aside, suffix)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    // A custom store is never created on open, so reserve the new file here.
+    create_private_file(&path)?;
+    Ok(aside)
+}
+
 /// Writers may initialize the default store but must never recreate a missing
 /// custom store. An unavailable mount can otherwise look like an empty folder.
 pub(super) fn existing_database_path(dir: &Path, stored: &StoredSettings) -> io::Result<PathBuf> {
@@ -48,15 +73,23 @@ pub(super) fn existing_database_path(dir: &Path, stored: &StoredSettings) -> io:
 pub(super) fn validate_storage_destination(dir: &Path, settings: &Settings) -> io::Result<()> {
     let destination = resolve_database_path(dir, settings, Store::Probe)?;
     let current = load_stored_settings(dir)?;
-    if existing_database_path(dir, &current).is_ok_and(|source| source == destination) {
-        return Ok(());
+    match existing_database_path(dir, &current) {
+        Ok(source) if source == destination => return Ok(()),
+        Err(error) if lost_to_default(&error, settings) => return Ok(()),
+        _ => {}
     }
     validate_destination(&destination, settings.index_directory.is_some())
 }
 
 /// The caller holds the profile's writer lock through publication and cleanup.
 pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) -> io::Result<()> {
-    let source = existing_database_path(dir, current)?;
+    let source = match existing_database_path(dir, current) {
+        // The default location needs nothing from the lost folder.
+        Err(error) if lost_to_default(&error, next) => {
+            return write_settings_file(dir, next, None);
+        }
+        source => source?,
+    };
     let destination = resolve_database_path(dir, next, Store::Create)?;
     if source == destination {
         return write_settings_file(dir, next, current.index_store_id.clone());
@@ -138,6 +171,11 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
         }
     }
     Ok(())
+}
+
+/// The current index cannot be found and the default location is wanted instead.
+fn lost_to_default(error: &io::Error, next: &Settings) -> bool {
+    next.index_directory.is_none() && error.kind() == io::ErrorKind::NotFound
 }
 
 pub(super) fn retained_copy(dir: &Path) -> io::Result<Option<PathBuf>> {
@@ -772,6 +810,26 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_lost_custom_folder_can_be_left_for_the_default() {
+        let fixture = tempfile::tempdir().unwrap();
+        let state = fixture.path().join("state");
+        let drive = fixture.path().join("drive");
+        fs::create_dir(&drive).unwrap();
+        let custom = Settings {
+            index_directory: Some(drive.clone()),
+            ..Settings::default()
+        };
+        save_settings(&state, &custom).unwrap();
+        fs::remove_dir_all(&drive).unwrap();
+        assert!(configured_db_path(&state).is_err());
+
+        validate_storage_destination(&state, &Settings::default()).unwrap();
+        save_settings(&state, &Settings::default()).unwrap();
+        assert_eq!(load_settings(&state).unwrap(), Settings::default());
+        refresh_once(&state, &[], &AtomicBool::new(false)).unwrap();
     }
 
     #[test]
