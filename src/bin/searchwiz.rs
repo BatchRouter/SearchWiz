@@ -113,10 +113,15 @@ fn main() -> std::process::ExitCode {
                 eframe::icon_data::from_png_bytes(include_bytes!("../../assets/searchwiz.png"))
                     .expect("valid bundled SearchWiz icon"),
             ),
-        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    match eframe::run_native(
+    // Nobody asked for a window at sign-in, so nobody gets a message about it then.
+    let start = if background {
+        wiz_ui::start::open
+    } else {
+        wiz_ui::start::run
+    };
+    match start(
         "SearchWiz",
         options,
         Box::new(move |creation| {
@@ -132,7 +137,7 @@ fn main() -> std::process::ExitCode {
     ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("SearchWiz could not start. {error}");
+            eprintln!("{error}");
             std::process::ExitCode::FAILURE
         }
     }

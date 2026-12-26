@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   app:
-    uses: BatchRouter/BuildWiz/.github/workflows/app.yml@bacb2a6d5df57e99d81c4751b32dfc39ee7f71b5 # v1.2.0
+    uses: BatchRouter/BuildWiz/.github/workflows/app.yml@64209660e2d8ceac3487f9e97d9551bf88e9ceb2 # after v1.5.0
     permissions:
       actions: read
       contents: write # Only the job that publishes a tag uses it.
