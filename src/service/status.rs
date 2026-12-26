@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{BackgroundEvent, background_running, write_atomic};
+use super::{BackgroundEvent, background_running};
 use crate::index::{IndexProgress, RebuildReport};
 use crate::native_paths::Encoded;
 
@@ -116,7 +116,7 @@ impl StatusSink {
         self.status.updated_at = Some(SystemTime::now());
         self.last_write = Some(Instant::now());
         if let Ok(data) = serde_json::to_vec(&self.status) {
-            let _ = write_atomic(&self.path, &data);
+            let _ = wiz_base::save::replace(&self.path, &data);
         }
     }
 }

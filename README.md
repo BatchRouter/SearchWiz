@@ -33,7 +33,7 @@ Use Terminal with curl, sh, tar and a SHA-256 tool. On macOS, the script chooses
 curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh
 ```
 
-The installers include the desktop app and the [command-line tool](#command-line). Read the [PowerShell installer](install.ps1) or [shell installer](install.sh).
+The installers include the desktop app and the [command-line tool](#command-line). Read the [PowerShell installer](https://batchrouter.github.io/SearchWiz/install.ps1) or [shell installer](install.sh).
 
 <details>
 <summary>All platform downloads and installer options</summary>

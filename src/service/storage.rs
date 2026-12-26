@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ServiceError, Settings, StoredSettings, db_path_for, load_stored_settings, lock_writer,
-    write_atomic, write_settings_file,
+    write_settings_file,
 };
 use crate::index::boundary::Mounts;
 use crate::index::{Index, create_private_file};
@@ -166,7 +166,7 @@ pub(super) fn relocate(dir: &Path, current: &StoredSettings, next: &Settings) ->
                 file: current,
             };
             if let Ok(data) = serde_json::to_vec(&note) {
-                let _ = write_atomic(&dir.join(RETAINED_COPY), &data);
+                let _ = wiz_base::save::replace(&dir.join(RETAINED_COPY), &data);
             }
         }
     }
