@@ -136,6 +136,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "allocator-api2"
+version = "0.2.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+
+[[package]]
 name = "ambient-authority"
 version = "0.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -814,6 +820,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
+ "pollster",
  "profiling",
  "raw-window-handle",
  "static_assertions",
@@ -821,6 +828,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "wgpu",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -1316,6 +1324,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu-allocator"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51255ea7cfaadb6c5f1528d43e92a82acb2b96c43365989a28b2d44ee38f8795"
+dependencies = [
+ "hashbrown 0.16.1",
+ "log",
+ "presser",
+ "thiserror 2.0.21",
+ "windows",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1333,6 +1354,8 @@ version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash",
 ]
 
@@ -2267,6 +2290,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ordered-float"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "ordered-stream"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2483,6 +2515,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "presser"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2541,6 +2579,12 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "range-alloc"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
 name = "raw-window-handle"
@@ -3562,6 +3606,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "js-sys",
  "log",
+ "parking_lot",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -3621,19 +3666,31 @@ version = "29.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97ace1c17727311c22a46e4e3faf56ea6de81af99dcc839bdfb54857b94d448d"
 dependencies = [
+ "arrayvec",
+ "bit-set",
  "bitflags 2.13.2",
+ "bytemuck",
  "cfg-if",
  "cfg_aliases",
+ "gpu-allocator",
+ "hashbrown 0.16.1",
  "libloading",
  "log",
  "naga",
+ "once_cell",
+ "ordered-float",
+ "parking_lot",
  "portable-atomic",
  "portable-atomic-util",
+ "profiling",
+ "range-alloc",
  "raw-window-handle",
  "renderdoc-sys",
  "thiserror 2.0.21",
  "wgpu-naga-bridge",
  "wgpu-types",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -3910,7 +3967,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=ab0aaabb900620be6ede79d51b0ab5e8d8651d86#ab0aaabb900620be6ede79d51b0ab5e8d8651d86"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=4e139bf5e407676036b5a8597fd3d7a1aa93e11d#4e139bf5e407676036b5a8597fd3d7a1aa93e11d"
 dependencies = [
  "ahash",
  "android-activity",
@@ -3997,16 +4054,19 @@ dependencies = [
 
 [[package]]
 name = "wiz-mounts"
-version = "0.3.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=ab0aaabb900620be6ede79d51b0ab5e8d8651d86#ab0aaabb900620be6ede79d51b0ab5e8d8651d86"
+version = "0.4.0"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=4e139bf5e407676036b5a8597fd3d7a1aa93e11d#4e139bf5e407676036b5a8597fd3d7a1aa93e11d"
 
 [[package]]
 name = "wiz-ui"
-version = "0.3.0"
-source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=ab0aaabb900620be6ede79d51b0ab5e8d8651d86#ab0aaabb900620be6ede79d51b0ab5e8d8651d86"
+version = "0.4.0"
+source = "git+https://github.com/BatchRouter/CoreWiz.git?rev=4e139bf5e407676036b5a8597fd3d7a1aa93e11d#4e139bf5e407676036b5a8597fd3d7a1aa93e11d"
 dependencies = [
+ "eframe",
  "egui",
  "png",
+ "rfd",
+ "wgpu",
 ]
 
 [[package]]
