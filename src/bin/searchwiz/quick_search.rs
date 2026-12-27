@@ -174,6 +174,7 @@ impl SearchWiz {
             .with_decorations(false)
             .with_taskbar(false)
             .with_always_on_top();
+        let builder = wiz_ui::start::fit(builder);
         context.show_viewport_deferred(viewport_id(), builder, move |ui, _| {
             session
                 .lock()

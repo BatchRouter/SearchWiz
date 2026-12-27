@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -349,7 +349,7 @@ fn write_settings_file(
         index_store_id,
     })
     .map_err(io::Error::other)?;
-    write_atomic(&settings_path(dir), &data)
+    wiz_base::save::replace(&settings_path(dir), &data)
 }
 
 pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
@@ -366,17 +366,6 @@ pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(dir)
-}
-
-fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::other("No parent directory."))?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    temp.write_all(content)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|error| error.error)?;
-    Ok(())
 }
 
 fn lock(dir: &Path, name: &str) -> io::Result<Option<File>> {
@@ -432,7 +421,7 @@ pub fn request_refresh(dir: &Path) -> io::Result<()> {
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed),
     );
-    write_atomic(&dir.join(REFRESH_REQUEST), request.as_bytes())
+    wiz_base::save::replace(&dir.join(REFRESH_REQUEST), request.as_bytes())
 }
 
 fn lock_writer(dir: &Path) -> io::Result<File> {

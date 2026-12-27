@@ -1,6 +1,6 @@
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -118,12 +118,7 @@ impl Shortcut {
     pub(super) fn save(self, path: &Path) -> io::Result<()> {
         let directory = path.parent().expect("shortcut settings have a parent");
         fs::create_dir_all(directory)?;
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer(&mut file, &self)?;
-        file.flush()?;
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-        Ok(())
+        wiz_base::save::replace(path, &serde_json::to_vec(&self)?)
     }
 }
 
