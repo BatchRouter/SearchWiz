@@ -19,7 +19,7 @@ mod windows_dirs;
 use boundary::Mounts;
 pub use engine::MemoryPin;
 pub use live::IndexProgress;
-pub use query::{Query, QueryError};
+pub use query::{KindFilter, Query, QueryError};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -676,11 +676,26 @@ impl Index {
         limit: usize,
         cancel: &AtomicBool,
     ) -> Result<Vec<SearchHit>, IndexError> {
+        self.search_kind_cancellable(query, limit, cancel, None)
+    }
+
+    /// [`Self::search_cancellable`], only among files or folders when `kind`
+    /// says so. The limit counts the matches that remain.
+    pub fn search_kind_cancellable(
+        &self,
+        query: &str,
+        limit: usize,
+        cancel: &AtomicBool,
+        kind: Option<KindFilter>,
+    ) -> Result<Vec<SearchHit>, IndexError> {
         check_cancel(cancel)?;
         if query.trim().is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let parsed = Query::parse(query)?;
+        let mut parsed = Query::parse(query)?;
+        if let Some(kind) = kind {
+            parsed.require_kind(kind);
+        }
         self.run(&parsed, limit, cancel, None)
     }
 

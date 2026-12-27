@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[path = "searchwiz/desktop_options.rs"]
+mod desktop_options;
 #[path = "searchwiz/drives.rs"]
 mod drives;
 #[cfg(windows)]
@@ -21,11 +23,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use desktop_options::DesktopOptions;
 use drives::DriveRoot;
 use eframe::egui;
-use searchwiz::index::{IndexProgress, RebuildReport};
+use searchwiz::index::{IndexProgress, KindFilter, RebuildReport};
 use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
-use worker::{Event, FolderPicker, Overview, SearchResult, Workers};
+use worker::{Event, FolderPicker, Overview, SearchOptions, SearchResult, Startup, Workers};
 
 const INDEX_POLL_INTERVAL: Duration = Duration::from_millis(750);
 const IDLE_INDEX_POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -72,10 +75,16 @@ fn main() -> std::process::ExitCode {
     };
     let background = matches!(launch, Launch::Background);
     #[cfg(windows)]
-    let (tray, tray_error) = match tray::launch(&launch) {
-        Ok(Some(tray)) => (Some(tray), None),
-        Ok(None) => return std::process::ExitCode::SUCCESS,
-        Err(error) => (None, Some(error.to_string())),
+    let (tray, tray_error) = if service::has_state_dir_override() {
+        // One notification icon serves the signed-in user. Handing a search of
+        // another profile to it would search the default index.
+        (None, None)
+    } else {
+        match tray::launch(&launch) {
+            Ok(Some(tray)) => (Some(tray), None),
+            Ok(None) => return std::process::ExitCode::SUCCESS,
+            Err(error) => (None, Some(error.to_string())),
+        }
     };
     #[cfg(windows)]
     let resident = tray.is_some();
@@ -198,6 +207,8 @@ struct SearchWiz {
     workers: Workers,
     directory: Option<PathBuf>,
     settings: Settings,
+    desktop_options: DesktopOptions,
+    desktop_options_error: Option<String>,
     suggested: Vec<PathBuf>,
     drives: Option<Vec<DriveRoot>>,
     overview: Option<Overview>,
@@ -218,6 +229,7 @@ struct SearchWiz {
     pending_storage_save: Option<Settings>,
     refresh_pending: bool,
     query: String,
+    result_kind: Option<KindFilter>,
     focus_query: bool,
     generation: u64,
     due: Option<Instant>,
@@ -261,6 +273,8 @@ impl SearchWiz {
             workers: Workers::start(context),
             directory: None,
             settings: Settings::default(),
+            desktop_options: DesktopOptions::default(),
+            desktop_options_error: None,
             suggested: Vec::new(),
             drives: None,
             overview: None,
@@ -281,6 +295,7 @@ impl SearchWiz {
             pending_storage_save: None,
             refresh_pending: false,
             query,
+            result_kind: None,
             focus_query: true,
             generation: 0,
             due: None,
@@ -312,8 +327,19 @@ impl SearchWiz {
     fn poll(&mut self, context: &egui::Context) {
         while let Ok(event) = self.workers.events.try_recv() {
             match event {
-                Event::Started(Ok((directory, settings))) => {
+                Event::Started(Ok(Startup {
+                    directory,
+                    settings,
+                    desktop_options,
+                })) => {
                     self.directory = Some(directory);
+                    match desktop_options {
+                        Ok(options) => self.desktop_options = options,
+                        Err(error) => {
+                            self.desktop_options_error =
+                                Some(format!("Could not load the result limit. {error}"));
+                        }
+                    }
                     self.open_configured_index(&settings);
                     self.onboarding_index_directory
                         .clone_from(&settings.index_directory);
@@ -544,6 +570,10 @@ impl SearchWiz {
                 if self.workers.search(
                     self.generation,
                     self.query.trim().to_owned(),
+                    SearchOptions {
+                        limit: self.desktop_options.result_limit,
+                        kind: self.active_result_kind(),
+                    },
                     Arc::clone(&cancelled),
                 ) {
                     self.search = Some(cancelled);
@@ -712,6 +742,33 @@ impl SearchWiz {
             .then(|| Instant::now() + delay);
     }
 
+    /// The kind filter of the window. Quick search has no filter of its own
+    /// and shares the results, so it sees every kind.
+    fn active_result_kind(&self) -> Option<KindFilter> {
+        #[cfg(windows)]
+        if self.quick_search.is_open() {
+            return None;
+        }
+        self.result_kind
+    }
+
+    fn save_desktop_options(&mut self, options: DesktopOptions) {
+        let Some(directory) = &self.directory else {
+            return;
+        };
+        match options.save(directory) {
+            Ok(()) => {
+                self.desktop_options = options;
+                self.desktop_options_error = None;
+                self.schedule_search(Duration::ZERO);
+            }
+            Err(error) => {
+                self.desktop_options_error =
+                    Some(format!("Could not save the result limit. {error}"));
+            }
+        }
+    }
+
     fn reset_search(&mut self) {
         if let Some(cancelled) = self.search.take() {
             cancelled.store(true, Ordering::Relaxed);
@@ -755,6 +812,11 @@ impl SearchWiz {
     }
 
     fn close_preferences(&mut self) {
+        // A recording that is left behind would keep the shortcut released.
+        #[cfg(windows)]
+        if let Some(tray) = &mut self.tray {
+            tray.finish_shortcut_edit();
+        }
         self.preferences = None;
         self.focus_query = true;
     }

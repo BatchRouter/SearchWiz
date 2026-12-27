@@ -5,15 +5,16 @@ use eframe::egui::{
     self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response, RichText,
     Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, vec2,
 };
-use searchwiz::index::{EntryKind, SearchHit};
+use searchwiz::index::{EntryKind, KindFilter, SearchHit};
 use searchwiz::service::{self, Settings};
 
+use super::desktop_options::{DesktopOptions, RESULT_LIMITS};
 use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
 use super::{SearchWiz, SourceSelection, matches_drive};
 
 use wiz_ui::settings::SettingsWindow;
-use wiz_ui::{Button, Empty, Header, Icon, Notice, Product, SearchField, theme};
+use wiz_ui::{Button, Dropdown, Empty, Header, Icon, Notice, Product, SearchField, metrics, theme};
 
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
 const SEARCH_ID: &str = "searchwiz_query";
@@ -32,6 +33,7 @@ enum SettingsAction {
     Storage(StorageAction),
     Save(Settings),
     SetLogin(bool),
+    SetDesktop(DesktopOptions),
 }
 
 enum SourceAction {
@@ -61,7 +63,11 @@ impl SearchWiz {
             self.open_preferences();
         }
         let palette = wiz_ui::palette(context);
-        let keyboard_action = if self.preferences.is_none() && self.has_index_scope() {
+        // An open list has the arrows, Enter and Escape.
+        let keyboard_action = if self.preferences.is_none()
+            && self.has_index_scope()
+            && !egui::Popup::is_any_open(context)
+        {
             self.keyboard(context)
                 .map(|action| (self.generation, action))
         } else {
@@ -199,14 +205,36 @@ impl SearchWiz {
     }
 
     fn search_field(&mut self, ui: &mut Ui) {
-        let field =
-            SearchField::new(&mut self.query, "Search for a file or folder").id(Id::new(SEARCH_ID));
-        let response = ui.add(field);
+        const KIND_WIDTH: f32 = 110.0;
+        let previous_kind = self.result_kind;
+        let response = ui
+            .horizontal(|ui| {
+                let width = ui.available_width() - KIND_WIDTH - ui.spacing().item_spacing.x;
+                let field = SearchField::new(&mut self.query, "Search for a file or folder")
+                    .id(Id::new(SEARCH_ID))
+                    .width(width);
+                let response = ui.add(field);
+                let kinds = [
+                    (None, "All"),
+                    (Some(KindFilter::Files), "Files"),
+                    (Some(KindFilter::Folders), "Folders"),
+                ];
+                ui.add(
+                    Dropdown::new("Result type", &mut self.result_kind, &kinds).width(KIND_WIDTH),
+                )
+                .on_hover_text("Show files, folders or both");
+                response
+            })
+            .inner;
         if self.focus_query && self.preferences.is_none() {
             response.request_focus();
             self.focus_query = false;
         }
-        if response.changed() {
+        if self.result_kind != previous_kind {
+            self.error = None;
+            self.schedule_search(Duration::ZERO);
+            ui.ctx().request_repaint();
+        } else if response.changed() {
             self.error = None;
             self.schedule_search(Duration::from_millis(65));
             ui.ctx().request_repaint();
@@ -296,7 +324,13 @@ impl SearchWiz {
         };
         if results.hits.is_empty() {
             let indexing = self.progress.is_some() || self.awaiting_update.is_some();
-            let (title, sentence) = if indexing {
+            let (title, sentence) = if let Some(kind) = self.active_result_kind() {
+                let title = match kind {
+                    KindFilter::Files => "No matching files",
+                    KindFilter::Folders => "No matching folders",
+                };
+                (title, "Choose All to search files and folders.")
+            } else if indexing {
                 ("No matches in the indexed entries yet.", "")
             } else {
                 (
@@ -523,6 +557,7 @@ impl SearchWiz {
             }
             Some(SettingsAction::Save(settings)) => self.save_settings(settings),
             Some(SettingsAction::SetLogin(enabled)) => self.set_login(enabled),
+            Some(SettingsAction::SetDesktop(options)) => self.save_desktop_options(options),
             None if close => self.close_preferences(),
             None => {}
         }
@@ -544,6 +579,15 @@ impl SearchWiz {
                 .flatten()
             })
             .inner;
+        // Leaving the page hides the recorder, which would stay recording.
+        #[cfg(windows)]
+        if nav
+            .selected(&SETTINGS_PAGES)
+            .is_none_or(|page| page.id != "launch")
+            && let Some(tray) = &mut self.tray
+        {
+            tray.finish_shortcut_edit();
+        }
         if let Some(prefs) = &mut self.preferences {
             prefs.nav = nav;
         }
@@ -571,9 +615,11 @@ impl SearchWiz {
         let changed = sources_changed || storage_changed || ignore_changed;
         if !changed && !self.settings_pending {
             ui.label(
-                RichText::new("Shortcut, startup, and appearance changes apply right away.")
-                    .small()
-                    .color(wiz_ui::palette(ui.ctx()).muted),
+                RichText::new(
+                    "Shortcut, startup, appearance, and result changes apply right away.",
+                )
+                .small()
+                .color(wiz_ui::palette(ui.ctx()).muted),
             );
         } else if ui
             .add_enabled(
@@ -666,6 +712,7 @@ impl SearchWiz {
                 settings_card(ui, title, Some(description), |ui| self.login_controls(ui))
                     .map(SettingsAction::SetLogin)
             }
+            "advanced" => self.result_controls(ui).map(SettingsAction::SetDesktop),
             "appearance" => {
                 let prefs = self.preferences.as_mut()?;
                 settings_card(
@@ -719,6 +766,33 @@ impl SearchWiz {
             }
             _ => None,
         }
+    }
+
+    fn result_controls(&self, ui: &mut Ui) -> Option<DesktopOptions> {
+        let mut options = self.desktop_options;
+        wiz_ui::settings::settings_card(
+            ui,
+            "Search results",
+            Some("The most matches one search shows, here and in quick search."),
+            |ui| {
+                ui.add_enabled_ui(self.directory.is_some(), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = metrics::GAP;
+                        ui.label("Maximum results");
+                        let labels = RESULT_LIMITS.map(|limit| limit.to_string());
+                        let limits: Vec<_> = RESULT_LIMITS
+                            .into_iter()
+                            .zip(labels.iter().map(String::as_str))
+                            .collect();
+                        wiz_ui::dropdown(ui, "Maximum results", &mut options.result_limit, &limits);
+                    });
+                });
+                if let Some(error) = &self.desktop_options_error {
+                    ui.colored_label(AMBER, error);
+                }
+            },
+        );
+        (options != self.desktop_options).then_some(options)
     }
 
     fn ignore_page(&mut self, ui: &mut Ui) {
@@ -998,6 +1072,13 @@ impl SearchWiz {
 
     fn login_controls(&self, ui: &mut Ui) -> Option<bool> {
         let palette = wiz_ui::palette(ui.ctx());
+        if service::has_state_dir_override() {
+            ui.label(
+                RichText::new("Startup settings are unavailable for this profile.")
+                    .color(palette.muted),
+            );
+            return None;
+        }
         let mut enabled = self.login.unwrap_or(false);
         let label = if cfg!(windows) {
             "Start SearchWiz when I sign in"
@@ -1434,7 +1515,7 @@ fn count(value: u64) -> String {
 
 /// Settings pages, in sidebar order. Keywords let the sidebar search find
 /// settings by the words people use for them.
-const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 5] = [
+const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 6] = [
     wiz_ui::settings::SettingsPage {
         id: "sources",
         title: "Search sources",
@@ -1489,6 +1570,17 @@ const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 5] = [
         } else {
             &["sign in", "login", "startup", "background"]
         },
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "advanced",
+        title: "Advanced",
+        keywords: &[
+            "search results",
+            "maximum results",
+            "matches",
+            "limit",
+            "quick search",
+        ],
     },
     wiz_ui::settings::SettingsPage {
         id: "appearance",

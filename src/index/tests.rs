@@ -81,6 +81,48 @@ fn durable_literal_unicode_search_and_ranking() {
 }
 
 #[test]
+fn a_kind_filter_applies_before_the_result_limit() {
+    let (_temp, base) = fixture();
+    let root = base.join("files");
+    fs::create_dir(&root).unwrap();
+    // The files rank ahead of the folder, so a limit counted before the
+    // filter would leave no folder.
+    for name in ["Café", "Café-a.txt", "Café-b.txt", "x-σ-a.txt"] {
+        file(root.join(name));
+    }
+    fs::create_dir(root.join("z-Café folder")).unwrap();
+    fs::create_dir(root.join("zz-σ-folder")).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut index = Index::open(&base.join("index.sqlite")).unwrap();
+    index.rebuild(std::slice::from_ref(&root), &cancel).unwrap();
+    let find = |query, limit, kind| {
+        let hits = index
+            .search_kind_cancellable(query, limit, &cancel, kind)
+            .unwrap();
+        let mut names: Vec<_> = hits
+            .iter()
+            .map(|hit| hit.path.file_name().unwrap().to_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let folders = Some(KindFilter::Folders);
+    let files = Some(KindFilter::Files);
+    assert_eq!(find("CAFE\u{301}", 1, folders), ["z-Café folder"]);
+    assert_eq!(find("café", 1, files), ["Café"]);
+    assert_eq!(find("café", 9, files), ["Café", "Café-a.txt", "Café-b.txt"]);
+    assert_eq!(find("σ", 1, folders), ["zz-σ-folder"]);
+    assert_eq!(find("café|σ", 9, folders), ["z-Café folder", "zz-σ-folder"]);
+    assert_eq!(find("path:café", 1, folders), ["z-Café folder"]);
+    assert!(find("", 9, folders).is_empty());
+    assert_eq!(find("café", 9, None).len(), 4);
+    assert!(matches!(
+        index.search_kind_cancellable("café", 1, &AtomicBool::new(true), folders),
+        Err(IndexError::Cancelled)
+    ));
+}
+
+#[test]
 fn nested_roots_index_each_path_once_and_refresh_without_other_roots() {
     let (_temp, base) = fixture();
     let outer = base.join("outside");
