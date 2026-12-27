@@ -275,8 +275,7 @@ impl SearchWiz {
     fn search_body(&mut self, ui: &mut Ui) {
         let palette = wiz_ui::palette(ui.ctx());
         if self.query.trim().is_empty() {
-            let words = "Type a name to search your indexed folders.";
-            Empty::new(Icon::Search, words, "").show(ui);
+            empty_page(ui, "Type a name to search your indexed folders.", "");
             return;
         }
         if self.results.is_none() && (self.search.is_some() || self.due.is_some()) {
@@ -299,7 +298,7 @@ impl SearchWiz {
                     "Try a shorter name or check your search sources.",
                 )
             };
-            Empty::new(Icon::Search, title, sentence).show(ui);
+            empty_page(ui, title, sentence);
             return;
         }
         let count = results.hits.len();
@@ -843,6 +842,21 @@ impl SearchWiz {
         self.login_pending = true;
         self.workers.set_login(enabled);
     }
+}
+
+/// The page without results. Below a long message in a small window there is
+/// no room for its icon, so the words stand alone.
+fn empty_page(ui: &mut Ui, title: &str, sentence: &str) {
+    if ui.available_height() >= 140.0 {
+        Empty::new(Icon::Search, title, sentence).show(ui);
+        return;
+    }
+    let words = if sentence.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}. {sentence}")
+    };
+    ui.label(RichText::new(words).color(wiz_ui::palette(ui.ctx()).muted));
 }
 
 fn source_controls(
