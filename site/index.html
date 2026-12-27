@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11151c">
+  <meta name="color-scheme" content="dark">
   <link rel="icon" type="image/svg+xml" href="assets/searchwiz.svg">
   <link rel="apple-touch-icon" href="assets/searchwiz.png">
   <link rel="stylesheet" href="assets/site.css">
@@ -42,6 +43,7 @@
       "url": "https://batchrouter.com/"
     },
     "name": "SearchWiz",
+    "softwareVersion": "0.4.8",
     "image": "https://batchrouter.github.io/SearchWiz/assets/social-card.png",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": [
@@ -63,22 +65,18 @@
   <!-- /wiz:header -->
 
   <main id="main" tabindex="-1">
-    <nav class="page-nav shell" aria-label="On this page">
-      <a href="#quick-start">Quick start</a>
-      <a href="#features">Features</a>
-      <a href="#research-and-benchmarks">Benchmarks</a>
-    </nav>
     <section class="hero shell" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Find files <span>by name</span></h1>
+        <h1 id="hero-title">Find files by name</h1>
         <p class="hero-description">Remember part of a filename? Find its path from your desktop or terminal with a local index of the folders you choose.</p>
         <div class="ewz-panel">
-          <a class="button ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
+          <a class="button ewz-download" href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
           <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick SearchWiz and choose Install. You can also use a native download below.</p>
-          <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
+          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>.</p>
+          <p><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
+          <p>Version 0.4.8</p>
         </div>
-        <div class="hero-actions"><a class="ewz-alternative" href="#install">Native installers</a><a href="#demo" class="demo-link">Try filename search</a></div>
+        <div class="hero-actions"><a class="ewz-alternative" href="#install">Native installers</a><a href="#quick-start" class="demo-link">Quick start</a></div>
       </div>
 
       <figure class="hero-demo" id="demo" aria-labelledby="demo-caption" tabindex="-1">
@@ -150,48 +148,46 @@ srw --json search "report"</code></pre>
     <section class="download-section" id="install" aria-labelledby="download">
       <div class="shell">
         <div class="download-heading"><h2 id="download">Install SearchWiz</h2><p>The commands verify the package’s SHA-256 hash before installing for your account.</p></div>
-        <div class="ewz-panel">
-          <a class="button ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-          <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick SearchWiz and choose Install. You can also open <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz">SearchWiz-Setup.ewz</a>, which installs only SearchWiz on every system, or use a native download below.</p>
-          <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
-        </div>
         <div class="download-grid">
           <article class="download-card">
             <h3>Windows</h3>
             <p>Run in Windows PowerShell 5.1 or PowerShell 7.</p>
-            <pre class="install-command"><code>irm https://batchrouter.github.io/SearchWiz/install.ps1 | iex</code></pre>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe" class="download-primary">Windows setup for x64 <small>EXE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-setup.exe">Windows setup for ARM64 <small>EXE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip">Portable for x64 <small>ZIP</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-portable.zip">Portable for ARM64 <small>ZIP</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.ps1">PowerShell installer <small>PS1</small></a>
+            <pre data-wiz-copy tabindex="0"><code>irm https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.ps1 | iex</code></pre>
+            <p>With <a href="https://scoop.sh/">Scoop</a> instead:</p>
+            <pre data-wiz-copy tabindex="0"><code>scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/searchwiz.json</code></pre>
           </article>
           <article class="download-card">
-            <h3>macOS</h3>
-            <p>Run in Terminal with <code>curl</code>. Requires macOS 11 or later on Apple Silicon or Intel.</p>
-            <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg" class="download-primary">Universal disk image <small>DMG</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.pkg">Universal package <small>PKG</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg">Apple Silicon disk image <small>DMG</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg">Intel disk image <small>DMG</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz">Portable for Apple Silicon <small>TAR.GZ</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz">Portable for Intel <small>TAR.GZ</small></a>
-          </article>
-          <article class="download-card">
-            <h3>Linux</h3>
-            <p>Run in a terminal with <code>curl</code>, <code>sh</code>, <code>tar</code>, and <code>sha256sum</code> or <code>shasum</code>.</p>
-            <pre class="install-command"><code>curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh</code></pre>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb" class="download-primary">Debian and Ubuntu, x64 <small>DEB</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm">Fedora, x64 <small>RPM</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage">Portable app, x64 <small>APPIMAGE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz">Portable archive, x64 <small>TAR.GZ</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.deb">Debian and Ubuntu, ARM64 <small>DEB</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.rpm">Fedora, ARM64 <small>RPM</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.AppImage">Portable app, ARM64 <small>APPIMAGE</small></a>
-            <a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.tar.gz">Portable archive, ARM64 <small>TAR.GZ</small></a>
+            <h3>macOS and Linux</h3>
+            <p>Run in a terminal with <code>curl</code>, <code>sh</code>, <code>tar</code> and <code>sha256sum</code> or <code>shasum</code>. macOS 11 or later on Apple silicon or Intel.</p>
+            <pre data-wiz-copy tabindex="0"><code>curl -fsSL https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh | sh</code></pre>
           </article>
         </div>
+        <p class="install-after">Check it with <code>srw --version</code>. The files are not signed by Microsoft or Apple, so Windows and macOS may warn when you open them.</p>
+        <h3 class="files-title">Installers</h3>
+        <ul class="file-list" role="list">
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz">SearchWiz-Setup.ewz for every system, with ExeWiz</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-setup.exe">Windows x64 setup</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-setup.exe">Windows ARM64 setup</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.dmg">macOS universal disk image</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-universal.pkg">macOS universal package</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.dmg">macOS Apple silicon disk image</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.dmg">macOS Intel disk image</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.deb">Linux x64 DEB</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.rpm">Linux x64 RPM</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.deb">Linux ARM64 DEB</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.rpm">Linux ARM64 RPM</a></li>
+        </ul>
+        <h3 class="files-title">Portable files</h3>
+        <ul class="file-list" role="list">
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-x64-portable.zip">Windows x64 ZIP</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-windows-arm64-portable.zip">Windows ARM64 ZIP</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-apple-silicon.tar.gz">macOS Apple silicon tar.gz</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-macos-intel.tar.gz">macOS Intel tar.gz</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.AppImage">Linux x64 AppImage</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.AppImage">Linux ARM64 AppImage</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-x64.tar.gz">Linux x64 tar.gz</a></li>
+          <li><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/searchwiz-linux-arm64.tar.gz">Linux ARM64 tar.gz</a></li>
+        </ul>
         <div class="release-links"><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/install.sh">Download the shell installer</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest">Release notes</a><a href="https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS">SHA-256 checksums</a><a href="https://github.com/BatchRouter/SearchWiz#upgrade-from-findwiz">Upgrade from FindWiz</a><a href="https://github.com/BatchRouter/SearchWiz#install">Setup instructions</a></div>
       </div>
     </section>
@@ -204,7 +200,7 @@ srw --json search "report"</code></pre>
       <figure class="wiz-evidence" data-wiz-product="searchwiz" aria-labelledby="searchwiz-index-chart">
         <figcaption>
           <h3 id="searchwiz-index-chart">The index takes less space and less time to build</h3>
-          <p>Paired Windows 11 study of 500,001 synthetic entries. Shorter is better in both panels.</p>
+          <p>Paired Windows 11 study of 500,001 synthetic entries. FindWiz was SearchWiz’s earlier name. Shorter is better in both panels.</p>
         </figcaption>
         <div class="wiz-evidence-panels">
           <div class="wiz-evidence-panel">
@@ -248,14 +244,18 @@ cargo build --locked --release --bin searchwiz --bin searchwiz-cli --bin srw</co
       </div>
     </section>
 
-    <section class="companion shell" id="the-wiz-family" aria-labelledby="family-title">
-      <div><h2 id="family-title">The Wiz family</h2><p>SearchWiz is a BatchRouter project. Find downloads and setup guides at StartWiz.</p></div>
-      <div class="text-links"><a href="https://batchrouter.github.io/StartWiz/">StartWiz</a><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a><a href="https://github.com/BatchRouter/ZipWiz">ZipWiz</a></div>
-    </section>
-
     <section class="license shell" id="license" aria-labelledby="license-title">
       <h2 id="license-title">License</h2>
       <p>SearchWiz uses the <a href="https://github.com/BatchRouter/SearchWiz/blob/main/LICENSE">Apache License 2.0</a>. See the <a href="https://github.com/BatchRouter/SearchWiz/blob/main/NOTICE">project notices</a> and the third-party licenses included with the release packages.</p>
+    </section>
+
+    <section class="companion shell" id="the-wiz-family" aria-labelledby="family-title">
+      <h2 id="family-title">Goes well with</h2>
+      <ul class="goes-list" role="list">
+        <li><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a><p>See what filled your disk and follow the biggest blocks down to the files.</p></li>
+        <li><a href="https://batchrouter.github.io/GrepWiz/">GrepWiz</a><p>Search inside files and look at replacements before you make them.</p></li>
+        <li><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a><p>Copy a folder, verify every byte and see which file details made it across.</p></li>
+      </ul>
     </section>
   </main>
 
