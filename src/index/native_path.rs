@@ -1,3 +1,4 @@
+#[cfg(any(windows, test))]
 use std::io;
 use std::path::PathBuf;
 
