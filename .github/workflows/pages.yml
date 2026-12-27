@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   website:
-    uses: BatchRouter/BuildWiz/.github/workflows/pages.yml@0f4976d430ca4a06e64aadc8c05f3f84d5b96c9b
+    uses: BatchRouter/BuildWiz/.github/workflows/pages.yml@0985edd0426fcd8201010ab23c9e43d52289b6b2
     permissions:
       contents: read
       pages: write
