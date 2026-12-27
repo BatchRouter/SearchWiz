@@ -273,9 +273,7 @@ fn new_store_id(database: &Path, settings: &Settings) -> io::Result<Option<(Stri
     let mut marker = tempfile::NamedTempFile::new_in(path.parent().expect("store parent"))?;
     marker.write_all(token.as_bytes())?;
     marker.as_file().sync_all()?;
-    marker
-        .persist_noclobber(&path)
-        .map_err(|error| error.error)?;
+    wiz_base::save::persist_new(marker.into_temp_path(), &path)?;
     Ok(Some((token, Rollback::new(&path)?)))
 }
 
