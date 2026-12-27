@@ -1,68 +1,30 @@
 name: Publish SearchWiz website
 
+# BuildWiz builds, checks and publishes the website in site/. Only main publishes.
 on:
   push:
     branches: [dev, main]
-    paths:
-      - 'site/**'
-      - 'install.ps1'
-      - 'install.sh'
-      - '.github/workflows/pages.yml'
   pull_request:
     branches: [dev, main]
   workflow_dispatch:
 
 permissions: {}
 
-concurrency:
-  group: github-pages-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  build:
-    runs-on: ubuntu-24.04
+  website:
+    uses: BatchRouter/BuildWiz/.github/workflows/pages.yml@0f4976d430ca4a06e64aadc8c05f3f84d5b96c9b
     permissions:
       contents: read
-      pages: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Validate the site and installers
-        run: |
-          node --check site/assets/site.js
-          sh -n install.sh
-          pwsh -NoProfile -Command '
-            $errors = $null
-            $null = [System.Management.Automation.Language.Parser]::ParseFile(
-              (Join-Path $PWD "install.ps1"), [ref]$null, [ref]$errors)
-            if ($errors) { $errors | Out-String | Write-Error; exit 1 }
-          '
-          test -s site/assets/searchwiz.svg
-          test -s site/assets/social-card.png
-      - name: Configure GitHub Pages
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Add installers to the website
-        run: cp install.ps1 install.sh site/
-      - name: Upload website
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: site/
-          include-hidden-files: true
-
-  deploy:
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+
+  # The name the branch rules of this repository ask for.
+  build:
+    needs: website
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Deploy website
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.website.result }}
