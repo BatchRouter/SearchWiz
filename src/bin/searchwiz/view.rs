@@ -911,8 +911,13 @@ fn source_controls(
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(17.0), Sense::hover());
                         glyph(ui, rect, Icon::Folder, palette.accent);
                         let width = (ui.available_width() - 84.0).max(70.0);
-                        ui.add_sized([width, 25.0], egui::Label::new(path.as_ref()).truncate())
-                            .on_hover_text(path.as_ref());
+                        // `add_sized` would put a short path in the middle.
+                        let row = Layout::left_to_right(Align::Center);
+                        ui.allocate_ui_with_layout(vec2(width, 25.0), row, |ui| {
+                            ui.set_width(width);
+                            ui.add(egui::Label::new(path.as_ref()).truncate())
+                                .on_hover_text(path.as_ref());
+                        });
                         if ui.button("Remove").clicked() {
                             remove = Some(index);
                         }
