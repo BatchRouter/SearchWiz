@@ -6,6 +6,7 @@
 
 pub(crate) mod boundary;
 mod engine;
+pub mod ignore;
 mod live;
 mod native_path;
 pub mod query;
@@ -177,6 +178,7 @@ pub struct Index {
     db: Connection,
     tree: RefCell<Tree>,
     excluded: Vec<ExcludedDirectory>,
+    rules: std::sync::Arc<ignore::IgnoreRules>,
     writable_wal: Option<PathBuf>,
 }
 
@@ -293,6 +295,7 @@ impl Index {
             db,
             tree: RefCell::new(Tree::for_database(&database)),
             excluded: Vec::new(),
+            rules: Default::default(),
             writable_wal,
         })
     }
@@ -317,8 +320,15 @@ impl Index {
             db,
             tree: RefCell::new(Tree::for_database(&database)),
             excluded: Vec::new(),
+            rules: Default::default(),
             writable_wal: None,
         })
+    }
+
+    /// Skip paths that match these rules in subsequent updates. Entries that
+    /// already match stay until the next rebuild or root refresh.
+    pub fn set_ignore_rules(&mut self, rules: ignore::IgnoreRules) {
+        self.rules = std::sync::Arc::new(rules);
     }
 
     /// Omit this directory alongside previous exclusions from subsequent updates.
@@ -416,7 +426,7 @@ impl Index {
     ) -> Result<RebuildReport, IndexError> {
         check_cancel(cancel)?;
         let (roots, mut configured) = normalized_roots(roots, cancel)?;
-        configured.ignore(&self.excluded);
+        configured.ignore(&self.excluded, &self.rules);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -468,7 +478,7 @@ impl Index {
             }
             configured.paths.insert(path);
         }
-        configured.ignore(&self.excluded);
+        configured.ignore(&self.excluded, &self.rules);
         let mut report = RebuildReport {
             roots: 1,
             ..Default::default()
@@ -516,6 +526,7 @@ impl Index {
         let mounts = Mounts::read();
         let mut seen = HashSet::new();
         let mut changed = 0;
+        let mut scoped_rules = std::collections::HashMap::new();
         let tree = self.tree.get_mut();
         tree.refresh(&tx)?;
         let mut edit = Edit::new(tree);
@@ -537,6 +548,12 @@ impl Index {
                 // instead of silently losing an in-scope change.
                 return Ok(FileChanges::RebuildRequired);
             };
+            let rules = scoped_rules
+                .entry(root.clone())
+                .or_insert_with(|| self.rules.for_root(root));
+            if rules.ignores_below(root, &path) {
+                continue;
+            }
             let Some(root_node) = edit.root_node(*root_id) else {
                 return Ok(FileChanges::RebuildRequired);
             };
@@ -835,10 +852,12 @@ fn absolute_path(path: &Path) -> Result<PathBuf, IndexError> {
     Ok(path.components().collect())
 }
 
+#[derive(Clone)]
 struct ConfiguredRoots {
     paths: HashSet<PathBuf>,
     directories: HashSet<(u64, u64)>,
     excluded: Vec<ExcludedDirectory>,
+    rules: std::sync::Arc<ignore::IgnoreRules>,
     mounts: Mounts,
 }
 
@@ -865,12 +884,18 @@ impl ConfiguredRoots {
             paths: HashSet::new(),
             directories: HashSet::new(),
             excluded: Vec::new(),
+            rules: Default::default(),
             mounts: Mounts::read(),
         }
     }
 
-    fn ignore(&mut self, excluded: &[ExcludedDirectory]) {
+    fn ignore(
+        &mut self,
+        excluded: &[ExcludedDirectory],
+        rules: &std::sync::Arc<ignore::IgnoreRules>,
+    ) {
         self.excluded = excluded.to_vec();
+        self.rules = std::sync::Arc::clone(rules);
     }
 }
 
@@ -1061,6 +1086,16 @@ fn scan_root(
         return Ok(());
     }
     let entries = read_entries(&root).map_err(error)?;
+    let scoped;
+    let configured = if configured.rules.is_empty() {
+        configured
+    } else {
+        scoped = ConfiguredRoots {
+            rules: std::sync::Arc::new(configured.rules.for_root(path)),
+            ..configured.clone()
+        };
+        &scoped
+    };
     let mut scan = Scan {
         configured,
         cancel,
@@ -1117,6 +1152,7 @@ impl Scan<'_> {
                 .excluded
                 .iter()
                 .any(|excluded| excluded.contains(path))
+            || self.configured.rules.ignores(path)
         {
             return Ok(());
         }
