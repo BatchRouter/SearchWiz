@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Pos2, Rect, Response,
-    RichText, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
+    self, Align, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Rect, Response, RichText,
+    Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, WidgetType, vec2,
 };
 use searchwiz::index::{EntryKind, SearchHit};
 use searchwiz::service::{self, Settings};
@@ -12,12 +12,15 @@ use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
 use super::{SearchWiz, SourceSelection, matches_drive};
 
-use wiz_ui::{ACCENT, BG, LINE, MUTED, PANEL, SURFACE};
+use wiz_ui::settings::SettingsWindow;
+use wiz_ui::{Button, Empty, Header, Icon, Notice, Product, SearchField, theme};
+
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
-const SELECTED: Color32 = Color32::from_rgb(31, 57, 57);
 const SEARCH_ID: &str = "searchwiz_query";
 
-pub(super) use wiz_ui::configure;
+pub(super) fn configure(context: &egui::Context) {
+    wiz_ui::configure_product(context, Product::SearchWiz);
+}
 
 enum ResultAction {
     Open(usize),
@@ -25,7 +28,6 @@ enum ResultAction {
 }
 
 enum SettingsAction {
-    Close,
     Sources(SourceAction),
     Storage(StorageAction),
     Save(Settings),
@@ -52,6 +54,13 @@ struct SourceOptions<'a> {
 
 impl SearchWiz {
     pub(super) fn show(&mut self, root_ui: &mut Ui, context: &egui::Context) {
+        if self.preferences.is_none()
+            && !self.picker_open
+            && context.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Comma))
+        {
+            self.open_preferences();
+        }
+        let palette = wiz_ui::palette(context);
         let keyboard_action = if self.preferences.is_none() && self.has_index_scope() {
             self.keyboard(context)
                 .map(|action| (self.generation, action))
@@ -61,26 +70,26 @@ impl SearchWiz {
         egui::Panel::bottom("searchwiz_status")
             .frame(
                 Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .fill(palette.panel)
+                    .stroke(Stroke::new(1.0_f32, palette.line))
                     .inner_margin(Margin::symmetric(20, 10)),
             )
             .show_inside(root_ui, |ui| self.status(ui));
+        self.header(root_ui);
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(BG)
+                    .fill(palette.bg)
                     .inner_margin(Margin::symmetric(20, 15)),
             )
             .show_inside(root_ui, |ui| {
-                self.header(ui);
                 if let Some(error) = self
                     .error
                     .as_ref()
                     .or(self.search_error.as_ref())
                     .or(self.index_error.as_ref())
                 {
-                    ui.colored_label(AMBER, error);
+                    let _ = Notice::error(error).show(ui);
                 }
                 if self.has_index_scope() {
                     self.search_field(ui);
@@ -159,103 +168,62 @@ impl SearchWiz {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(35.0), Sense::hover());
-            ui.painter().rect_filled(rect, 9.0, SELECTED);
-            glyph(
-                ui,
-                Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
-                Glyph::Search,
-                ACCENT,
-            );
-            ui.label(RichText::new("SearchWiz").size(23.0).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(!self.picker_open, egui::Button::new("Settings"))
-                    .on_hover_text("Manage search sources and startup")
-                    .clicked()
-                {
-                    self.open_preferences();
-                }
-                if !self.settings.roots.is_empty()
-                    && ui
-                        .add_enabled(
-                            !self.settings_pending
-                                && !self.refresh_pending
-                                && self.awaiting_update.is_none()
-                                && self.checking.is_none()
-                                && self.progress.is_none(),
-                            egui::Button::new("Rebuild index"),
-                        )
+    fn header(&mut self, root_ui: &mut Ui) {
+        Header::new(Product::SearchWiz)
+            .window()
+            .show_inside(root_ui, |bar| {
+                bar.trailing(|ui| {
+                    if ui
+                        .add_enabled(!self.picker_open, Button::quiet(Icon::Settings, "Settings"))
+                        .on_hover_text("Settings (Ctrl+, / Cmd+,)")
                         .clicked()
-                {
-                    self.request_rebuild();
-                }
-            });
-        });
-        ui.add_space(6.0);
-    }
-
-    fn search_field(&mut self, ui: &mut Ui) {
-        let border = if ui.memory(|memory| memory.has_focus(Id::new(SEARCH_ID))) {
-            ACCENT.gamma_multiply(0.7)
-        } else {
-            LINE
-        };
-        Frame::new()
-            .fill(SURFACE)
-            .stroke(Stroke::new(1.0_f32, border))
-            .corner_radius(10)
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    glyph(ui, rect, Glyph::Search, MUTED);
-                    let edit = wiz_ui::text_edit(ui, &mut self.query)
-                        .id(Id::new(SEARCH_ID))
-                        .frame(Frame::NONE)
-                        .hint_text("Search for a file or folder")
-                        .desired_width((ui.available_width() - 42.0).max(0.0));
-                    let response = ui.add(edit);
-                    response.widget_info(|| {
-                        WidgetInfo::labeled(
-                            WidgetType::TextEdit,
-                            true,
-                            "Search for a file or folder",
-                        )
-                    });
-                    if self.focus_query && self.preferences.is_none() {
-                        response.request_focus();
-                        self.focus_query = false;
+                    {
+                        self.open_preferences();
                     }
-                    let clear = ui
-                        .add_enabled(!self.query.is_empty(), egui::Button::new("×").frame(false))
-                        .on_hover_text("Clear search")
-                        .clicked();
-                    if clear {
-                        self.query.clear();
-                        response.request_focus();
-                    }
-                    if response.changed() || clear {
-                        self.error = None;
-                        self.schedule_search(Duration::from_millis(65));
-                        ui.ctx().request_repaint();
+                    if !self.settings.roots.is_empty()
+                        && ui
+                            .add_enabled(
+                                !self.settings_pending
+                                    && !self.refresh_pending
+                                    && self.awaiting_update.is_none()
+                                    && self.checking.is_none()
+                                    && self.progress.is_none(),
+                                Button::secondary(Icon::Index, "Rebuild index"),
+                            )
+                            .clicked()
+                    {
+                        self.request_rebuild();
                     }
                 });
             });
     }
 
+    fn search_field(&mut self, ui: &mut Ui) {
+        let field =
+            SearchField::new(&mut self.query, "Search for a file or folder").id(Id::new(SEARCH_ID));
+        let response = ui.add(field);
+        if self.focus_query && self.preferences.is_none() {
+            response.request_focus();
+            self.focus_query = false;
+        }
+        if response.changed() {
+            self.error = None;
+            self.schedule_search(Duration::from_millis(65));
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn first_run(&mut self, ui: &mut Ui) {
+        let palette = wiz_ui::palette(ui.ctx());
         egui::ScrollArea::vertical()
             .id_salt("first_run")
             .show(ui, |ui| {
-                ui.label(RichText::new("Choose where to search").size(23.0).strong());
+                ui.label(wiz_ui::fonts::heading(ui.ctx(), "Choose where to search").size(23.0));
                 ui.label(
                     RichText::new(
                         "Select the drives and folders SearchWiz should search. The index stays on this device.",
                     )
-                    .color(MUTED),
+                    .color(palette.muted),
                 );
                 ui.add_space(6.0);
                 let source_action = ui
@@ -305,15 +273,20 @@ impl SearchWiz {
     }
 
     fn search_body(&mut self, ui: &mut Ui) {
+        let palette = wiz_ui::palette(ui.ctx());
         if self.query.trim().is_empty() {
-            ui.add_space(14.0);
-            ui.label(RichText::new("Type a name to search your indexed folders.").color(MUTED));
+            Empty::new(
+                Icon::Search,
+                "Type a name to search your indexed folders.",
+                "",
+            )
+            .show(ui);
             return;
         }
         if self.results.is_none() && (self.search.is_some() || self.due.is_some()) {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Searching…").color(MUTED));
+                ui.label(RichText::new("Searching…").color(palette.muted));
             });
             return;
         }
@@ -321,15 +294,16 @@ impl SearchWiz {
             return;
         };
         if results.hits.is_empty() {
-            ui.add_space(14.0);
-            if self.progress.is_some() || self.awaiting_update.is_some() {
-                ui.label(RichText::new("No matches in the indexed entries yet.").color(MUTED));
+            let indexing = self.progress.is_some() || self.awaiting_update.is_some();
+            let (title, sentence) = if indexing {
+                ("No matches in the indexed entries yet.", "")
             } else {
-                ui.label(RichText::new("No matches").size(18.0).strong());
-                ui.label(
-                    RichText::new("Try a shorter name or check your search sources.").color(MUTED),
-                );
-            }
+                (
+                    "No matches",
+                    "Try a shorter name or check your search sources.",
+                )
+            };
+            Empty::new(Icon::Search, title, sentence).show(ui);
             return;
         }
         let count = results.hits.len();
@@ -342,7 +316,7 @@ impl SearchWiz {
         };
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(summary).color(MUTED).small());
+            ui.label(RichText::new(summary).color(palette.muted).small());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(!self.file_action_pending, egui::Button::new("Open"))
@@ -404,6 +378,7 @@ impl SearchWiz {
     }
 
     fn status(&mut self, ui: &mut Ui) {
+        let palette = wiz_ui::palette(ui.ctx());
         ui.horizontal_wrapped(|ui| {
             if self.settings_pending {
                 ui.spinner();
@@ -432,7 +407,7 @@ impl SearchWiz {
                     count(stats.entries),
                     stats.roots
                 );
-                ui.label(RichText::new(text).color(MUTED));
+                ui.label(RichText::new(text).color(palette.muted));
                 if let Some(report) = &self.report
                     && (report.skipped > 0 || !report.issues.is_empty())
                 {
@@ -453,7 +428,7 @@ impl SearchWiz {
                 } else {
                     "Loading index…"
                 };
-                ui.label(RichText::new(status).color(MUTED));
+                ui.label(RichText::new(status).color(palette.muted));
             }
             if !self.unavailable_sources.is_empty() {
                 ui.menu_button(
@@ -467,7 +442,7 @@ impl SearchWiz {
                             .show(ui, |ui| {
                                 for (root, error) in &self.unavailable_sources {
                                     ui.label(RichText::new(root.to_string_lossy()).strong());
-                                    ui.label(RichText::new(error).small().color(MUTED));
+                                    ui.label(RichText::new(error).small().color(palette.muted));
                                 }
                             });
                     },
@@ -491,7 +466,7 @@ impl SearchWiz {
                             RichText::new(format!(
                                 "Up/Down Select · Enter Open · {command}Enter Reveal"
                             ))
-                            .color(MUTED)
+                            .color(palette.muted)
                             .small(),
                         )
                         .truncate(),
@@ -508,8 +483,11 @@ impl SearchWiz {
                 .and_then(|progress| progress.current_path.as_ref())
         }) {
             let path = path.to_string_lossy();
-            ui.add(egui::Label::new(RichText::new(path.as_ref()).small().color(MUTED)).truncate())
-                .on_hover_text(path.as_ref());
+            ui.add(
+                egui::Label::new(RichText::new(path.as_ref()).small().color(palette.muted))
+                    .truncate(),
+            )
+            .on_hover_text(path.as_ref());
         }
         if let Some(error) = &self.watch_error {
             ui.colored_label(AMBER, error);
@@ -526,16 +504,14 @@ impl SearchWiz {
     }
 
     fn show_preferences(&mut self, context: &egui::Context) {
-        let response = egui::Modal::new(Id::new("searchwiz_settings"))
-            .frame(card().inner_margin(Margin::same(18)))
-            .show(context, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height((context.content_rect().height() - 52.0).max(100.0))
-                    .show(ui, |ui| self.preferences_content(ui))
-                    .inner
-            });
-        match response.inner {
-            Some(SettingsAction::Close) => self.close_preferences(),
+        let mut action = None;
+        let close = SettingsWindow::new()
+            .size(880.0, 640.0)
+            // Escape while recording a shortcut cancels the recording only.
+            .keep_open(self.shortcut_recording())
+            .busy(self.picker_open || self.settings_pending)
+            .show(context, |ui| action = self.preferences_content(ui));
+        match action {
             Some(SettingsAction::Sources(action)) => self.apply_source_action(action),
             Some(SettingsAction::Storage(action)) => {
                 let initial = self
@@ -546,82 +522,31 @@ impl SearchWiz {
             }
             Some(SettingsAction::Save(settings)) => self.save_settings(settings),
             Some(SettingsAction::SetLogin(enabled)) => self.set_login(enabled),
-            None if response.should_close() && !self.picker_open && !self.settings_pending => {
-                self.close_preferences();
-            }
+            None if close => self.close_preferences(),
             None => {}
         }
     }
 
     fn preferences_content(&mut self, ui: &mut Ui) -> Option<SettingsAction> {
-        let prefs = self.preferences.as_mut()?;
-        ui.set_width((ui.ctx().content_rect().width() - 70.0).clamp(360.0, 620.0));
-        let mut action = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Settings").size(22.0).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(
-                        !self.picker_open && !self.settings_pending,
-                        egui::Button::new("Close"),
-                    )
-                    .clicked()
-                {
-                    action = Some(SettingsAction::Close);
-                }
-            });
-        });
-        ui.add_space(5.0);
-        ui.label(RichText::new("Search sources").strong());
-        let source_action = ui
-            .add_enabled_ui(!self.settings_pending, |ui| {
-                source_controls(
-                    ui,
-                    &mut prefs.sources,
-                    SourceOptions {
-                        drives: self.drives.as_deref(),
-                        suggested: &self.suggested,
-                        unavailable: &self.unavailable_sources,
-                        picker_open: self.picker_open,
-                        show_drive_paths: cfg!(windows),
-                    },
-                    |ui, root| {
-                        #[cfg(windows)]
-                        windows_search_controls(
-                            ui,
-                            root,
-                            &prefs.windows_search,
-                            &mut prefs.windows_pending,
-                            &self.workers,
-                        );
-                        #[cfg(not(windows))]
-                        let _ = (ui, root);
-                    },
-                )
+        // Leave room for the status line and the save button.
+        let footer = wiz_ui::CONTROL_HEIGHT * 2.0 + 24.0;
+        let body = vec2(
+            ui.available_width(),
+            (ui.available_height() - footer).max(160.0),
+        );
+        let mut nav = std::mem::take(&mut self.preferences.as_mut()?.nav);
+        let mut action = ui
+            .allocate_ui_with_layout(body, Layout::top_down(Align::Min), |ui| {
+                wiz_ui::settings::settings_view(ui, &mut nav, &SETTINGS_PAGES, |ui, page| {
+                    self.settings_page(ui, page)
+                })
+                .flatten()
             })
             .inner;
-        if let Some(source_action) = source_action {
-            action = Some(SettingsAction::Sources(source_action));
-        }
-        #[cfg(windows)]
-        if !prefs.sources.roots.is_empty() {
-            ui.label(
-                RichText::new("Windows Search uses its own index and decides when files appear.")
-                    .color(MUTED)
-                    .small(),
-            );
+        if let Some(prefs) = &mut self.preferences {
+            prefs.nav = nav;
         }
         ui.separator();
-        let draft = self.preferences.as_ref()?.index_directory.as_deref();
-        if let Some(storage_action) = self.index_storage_controls(ui, draft) {
-            action = Some(SettingsAction::Storage(storage_action));
-        }
-        ui.separator();
-        if let Some(enabled) = self.login_controls(ui) {
-            action = Some(SettingsAction::SetLogin(enabled));
-        }
-        #[cfg(windows)]
-        self.tray_shortcut(ui);
         if self.settings_pending {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -630,7 +555,6 @@ impl SearchWiz {
         } else if let Some(error) = &self.error {
             ui.colored_label(AMBER, error);
         }
-        ui.add_space(3.0);
         let prefs = self.preferences.as_ref()?;
         let roots = &prefs.sources.roots;
         let sources_changed = self.settings.roots != *roots;
@@ -641,7 +565,13 @@ impl SearchWiz {
             (true, false) if roots.is_empty() => "Clear index",
             _ => "Save sources",
         };
-        if ui
+        if !(sources_changed || storage_changed) && !self.settings_pending {
+            ui.label(
+                RichText::new("Shortcut, startup, and appearance changes apply right away.")
+                    .small()
+                    .color(wiz_ui::palette(ui.ctx()).muted),
+            );
+        } else if ui
             .add_enabled(
                 (sources_changed || storage_changed)
                     && !self.settings_pending
@@ -659,6 +589,131 @@ impl SearchWiz {
         action
     }
 
+    fn settings_page(&mut self, ui: &mut Ui, page: &str) -> Option<SettingsAction> {
+        use wiz_ui::settings::settings_card;
+        match page {
+            "sources" => {
+                let prefs = self.preferences.as_mut()?;
+                let source_action = ui
+                    .add_enabled_ui(!self.settings_pending, |ui| {
+                        source_controls(
+                            ui,
+                            &mut prefs.sources,
+                            SourceOptions {
+                                drives: self.drives.as_deref(),
+                                suggested: &self.suggested,
+                                unavailable: &self.unavailable_sources,
+                                picker_open: self.picker_open,
+                                show_drive_paths: cfg!(windows),
+                            },
+                            |ui, root| {
+                                #[cfg(windows)]
+                                windows_search_controls(
+                                    ui,
+                                    root,
+                                    &prefs.windows_search,
+                                    &mut prefs.windows_pending,
+                                    &self.workers,
+                                );
+                                #[cfg(not(windows))]
+                                let _ = (ui, root);
+                            },
+                        )
+                    })
+                    .inner;
+                #[cfg(windows)]
+                if !prefs.sources.roots.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "Windows Search uses its own index and decides when files appear.",
+                        )
+                        .color(wiz_ui::palette(ui.ctx()).muted)
+                        .small(),
+                    );
+                }
+                source_action.map(SettingsAction::Sources)
+            }
+            "storage" => {
+                let draft = self.preferences.as_ref()?.index_directory.clone();
+                settings_card(
+                    ui,
+                    "Index location",
+                    Some("Where SearchWiz keeps its index. Moving it compacts the index and checks the copy first."),
+                    |ui| self.index_storage_controls(ui, draft.as_deref()),
+                )
+                .map(SettingsAction::Storage)
+            }
+            "launch" => {
+                #[cfg(windows)]
+                self.launch_shortcut(ui);
+                let (title, description) = if cfg!(windows) {
+                    (
+                        "Start at sign-in",
+                        "Keeps SearchWiz in the notification area so quick search and live updates are ready.",
+                    )
+                } else {
+                    (
+                        "Background indexing",
+                        "Keeps the index up to date after you sign in, without opening the window.",
+                    )
+                };
+                settings_card(ui, title, Some(description), |ui| self.login_controls(ui))
+                    .map(SettingsAction::SetLogin)
+            }
+            "appearance" => {
+                let prefs = self.preferences.as_mut()?;
+                settings_card(
+                    ui,
+                    "Shared palette",
+                    Some(
+                        "Choose one color palette for the Wiz suite, or use each app's own colors.",
+                    ),
+                    |ui| {
+                        let current = theme::selected(ui.ctx());
+                        let mut selected = current;
+                        wiz_ui::radio_value(ui, &mut selected, None, "Use app colors");
+                        let columns = ((ui.available_width() / 132.0).floor() as usize).clamp(1, 4);
+                        let column_width =
+                            (ui.available_width() / columns as f32 - 12.0).clamp(44.0, 120.0);
+                        egui::Grid::new("shared_palette_choices")
+                            .num_columns(columns)
+                            .min_col_width(column_width)
+                            .max_col_width(column_width)
+                            .show(ui, |ui| {
+                                for (index, product) in Product::ALL.into_iter().enumerate() {
+                                    wiz_ui::radio_value(
+                                        ui,
+                                        &mut selected,
+                                        Some(product),
+                                        product.name(),
+                                    );
+                                    if (index + 1) % columns == 0 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        if selected != current {
+                            match theme::write(selected) {
+                                Ok(()) => {
+                                    prefs.appearance_error = None;
+                                    theme::apply(ui.ctx(), Product::SearchWiz, selected);
+                                }
+                                Err(error) => {
+                                    prefs.appearance_error =
+                                        Some(format!("Could not save palette: {error}"));
+                                }
+                            }
+                        }
+                        if let Some(error) = &prefs.appearance_error {
+                            ui.colored_label(AMBER, error);
+                        }
+                    },
+                );
+                None
+            }
+            _ => None,
+        }
+    }
     fn apply_source_action(&mut self, action: SourceAction) {
         match action {
             SourceAction::PickFolder => self.pick_folder(FolderPicker::Source, None),
@@ -697,6 +752,7 @@ impl SearchWiz {
     }
 
     fn index_storage_controls(&self, ui: &mut Ui, draft: Option<&Path>) -> Option<StorageAction> {
+        let palette = wiz_ui::palette(ui.ctx());
         let mut action = None;
         let enabled = self.directory.is_some() && !self.settings_pending && !self.picker_open;
         ui.horizontal_wrapped(|ui| {
@@ -726,7 +782,7 @@ impl SearchWiz {
         });
         if let Some(path) = database.as_deref().and_then(Path::parent) {
             let path = path.to_string_lossy();
-            ui.add(egui::Label::new(RichText::new(path.as_ref()).color(MUTED)).truncate())
+            ui.add(egui::Label::new(RichText::new(path.as_ref()).color(palette.muted)).truncate())
                 .on_hover_text(path.as_ref());
         }
         if draft == self.settings.index_directory.as_deref()
@@ -738,7 +794,7 @@ impl SearchWiz {
             ui.label(
                 RichText::new(format!("{} bytes on disk", count(bytes)))
                     .small()
-                    .color(MUTED),
+                    .color(palette.muted),
             );
         }
         if self.preferences.is_some()
@@ -762,6 +818,7 @@ impl SearchWiz {
     }
 
     fn login_controls(&self, ui: &mut Ui) -> Option<bool> {
+        let palette = wiz_ui::palette(ui.ctx());
         let mut enabled = self.login.unwrap_or(false);
         let label = if cfg!(windows) {
             "Start SearchWiz when I sign in"
@@ -769,16 +826,16 @@ impl SearchWiz {
             "Keep the index updated after I sign in"
         };
         let changed = ui
-            .add_enabled(
-                !self.login_pending,
-                egui::Checkbox::new(&mut enabled, label),
-            )
+            .add_enabled_ui(!self.login_pending, |ui| {
+                wiz_ui::switch(ui, &mut enabled, label)
+            })
+            .inner
             .changed();
         if self.login_pending {
             ui.label(
                 RichText::new("Checking startup status…")
                     .small()
-                    .color(MUTED),
+                    .color(palette.muted),
             );
         } else if let Some(error) = &self.login_error {
             ui.colored_label(AMBER, error);
@@ -798,6 +855,7 @@ fn source_controls(
     options: SourceOptions<'_>,
     mut root_actions: impl FnMut(&mut Ui, &Path),
 ) -> Option<SourceAction> {
+    let palette = wiz_ui::palette(ui.ctx());
     let drives = options.drives.unwrap_or_default();
     let mut action = drive_controls(ui, sources, &options);
     ui.add_space(5.0);
@@ -836,15 +894,20 @@ fn source_controls(
             .find(|(source, _)| drives::same_root(root, source));
         ui.push_id(root, |ui| {
             card()
-                .fill(SURFACE)
+                .fill(palette.surface)
                 .inner_margin(Margin::symmetric(9, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(17.0), Sense::hover());
-                        glyph(ui, rect, Glyph::Folder, ACCENT);
+                        glyph(ui, rect, Icon::Folder, palette.accent);
                         let width = (ui.available_width() - 84.0).max(70.0);
-                        ui.add_sized([width, 25.0], egui::Label::new(path.as_ref()).truncate())
-                            .on_hover_text(path.as_ref());
+                        // `add_sized` would put a short path in the middle.
+                        let row = Layout::left_to_right(Align::Center);
+                        ui.allocate_ui_with_layout(vec2(width, 25.0), row, |ui| {
+                            ui.set_width(width);
+                            ui.add(egui::Label::new(path.as_ref()).truncate())
+                                .on_hover_text(path.as_ref());
+                        });
                         if ui.button("Remove").clicked() {
                             remove = Some(index);
                         }
@@ -905,6 +968,7 @@ fn drive_controls(
     sources: &mut SourceSelection,
     options: &SourceOptions<'_>,
 ) -> Option<SourceAction> {
+    let palette = wiz_ui::palette(ui.ctx());
     let mut action = None;
     ui.horizontal(|ui| {
         ui.label(RichText::new("Available drives").strong());
@@ -921,14 +985,14 @@ fn drive_controls(
     let Some(drives) = options.drives else {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new("Looking for drives…").color(MUTED));
+            ui.label(RichText::new("Looking for drives…").color(palette.muted));
         });
         return action;
     };
     if drives.is_empty() {
         ui.label(
             RichText::new("No drives detected. Browse or enter a folder or share below.")
-                .color(MUTED),
+                .color(palette.muted),
         );
         return action;
     }
@@ -969,11 +1033,12 @@ fn drive_card(
     selected: bool,
     offline: Option<&str>,
 ) -> bool {
+    let palette = wiz_ui::palette(ui.ctx());
     let (_, rect) = ui.allocate_space(vec2(width, 65.0));
     let response = ui.interact(rect, ui.make_persistent_id(&drive.path), Sense::click());
     let (icon, kind) = match drive.kind {
-        DriveKind::Local => (Glyph::Drive, "Local drive"),
-        DriveKind::Network => (Glyph::Network, "Network drive"),
+        DriveKind::Local => (Icon::Drive, "Local drive"),
+        DriveKind::Network => (Icon::Network, "Network drive"),
     };
     response.widget_info(|| {
         WidgetInfo::selected(
@@ -989,11 +1054,15 @@ fn drive_card(
     if ui.is_rect_visible(rect) {
         let highlighted = response.hovered() || response.has_focus();
         let border = if highlighted || selected {
-            ACCENT
+            palette.accent
         } else {
-            LINE
+            palette.line
         };
-        let fill = if selected { SELECTED } else { SURFACE };
+        let fill = if selected {
+            palette.active
+        } else {
+            palette.surface
+        };
         ui.painter().rect(
             rect,
             9,
@@ -1005,12 +1074,12 @@ fn drive_card(
             ui,
             Rect::from_min_size(rect.min + vec2(10.0, 20.0), Vec2::splat(24.0)),
             icon,
-            ACCENT,
+            palette.accent,
         );
         let detail = if offline.is_some() {
             RichText::new("Offline").small().color(AMBER)
         } else {
-            RichText::new(kind).small().color(MUTED)
+            RichText::new(kind).small().color(palette.muted)
         };
         paint_labels(
             ui,
@@ -1022,7 +1091,7 @@ fn drive_card(
             let origin = rect.right_top() + vec2(-19.0, 12.0);
             ui.painter().add(Shape::line(
                 vec![origin, origin + vec2(3.0, 4.0), origin + vec2(9.0, -3.0)],
-                Stroke::new(1.7_f32, ACCENT),
+                Stroke::new(1.7_f32, palette.accent),
             ));
         }
     }
@@ -1050,12 +1119,13 @@ fn windows_search_controls(
     pending: &mut Option<PathBuf>,
     workers: &super::Workers,
 ) {
+    let palette = wiz_ui::palette(ui.ctx());
     let current = status.get(root);
     let include = matches!(current, Some(Ok(false)));
     if matches!(current, Some(Ok(true))) {
         ui.label(
             RichText::new("Included in Windows Search")
-                .color(ACCENT)
+                .color(Color32::from_rgb(111, 226, 189))
                 .small(),
         );
     } else {
@@ -1074,7 +1144,7 @@ fn windows_search_controls(
         if pending.as_deref() == Some(root) {
             ui.label(
                 RichText::new("Waiting for Windows Search…")
-                    .color(MUTED)
+                    .color(palette.muted)
                     .small(),
             );
         }
@@ -1085,6 +1155,7 @@ fn windows_search_controls(
 }
 
 pub(super) fn result_row(ui: &mut Ui, hit: &SearchHit, selected: bool, index: usize) -> Response {
+    let palette = wiz_ui::palette(ui.ctx());
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 52.0));
     let row = ui.interact(rect, ui.make_persistent_id(index), Sense::click());
     let path = hit.path.to_string_lossy();
@@ -1097,21 +1168,21 @@ pub(super) fn result_row(ui: &mut Ui, hit: &SearchHit, selected: bool, index: us
         .parent()
         .map_or_else(|| path.clone(), |parent| parent.to_string_lossy());
     let (icon, tone) = match hit.kind {
-        EntryKind::Directory => (Glyph::Folder, ACCENT),
-        _ => (Glyph::File, MUTED),
+        EntryKind::Directory => (Icon::Folder, palette.accent),
+        _ => (Icon::File, palette.muted),
     };
     if ui.is_rect_visible(rect) {
         let fill = if selected {
-            SELECTED
+            palette.active
         } else if row.hovered() {
-            SURFACE
+            palette.surface
         } else {
-            PANEL
+            palette.panel
         };
         let border = if selected {
-            ACCENT.gamma_multiply(0.5)
+            palette.accent.gamma_multiply(0.5)
         } else {
-            LINE
+            palette.line
         };
         ui.painter().rect(
             rect,
@@ -1130,7 +1201,9 @@ pub(super) fn result_row(ui: &mut Ui, hit: &SearchHit, selected: bool, index: us
             ui,
             Rect::from_min_max(rect.min + vec2(41.0, 7.0), rect.max - vec2(10.0, 5.0)),
             RichText::new(name.as_ref()).strong(),
-            RichText::new(location.as_ref()).small().color(MUTED),
+            RichText::new(location.as_ref())
+                .small()
+                .color(palette.muted),
         );
     }
     row.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, path.as_ref()));
@@ -1156,14 +1229,16 @@ fn paint_labels(ui: &Ui, rect: Rect, title: RichText, detail: RichText) {
 }
 
 fn card() -> Frame {
+    let palette = wiz_ui::theme::current(Product::SearchWiz);
     Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, LINE))
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0_f32, palette.line))
         .corner_radius(10)
 }
 
 fn primary(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).strong().color(BG)).fill(ACCENT)
+    let palette = wiz_ui::theme::current(Product::SearchWiz);
+    egui::Button::new(RichText::new(text).strong().color(palette.ink)).fill(palette.accent)
 }
 
 fn count(value: u64) -> String {
@@ -1178,82 +1253,65 @@ fn count(value: u64) -> String {
     formatted
 }
 
-enum Glyph {
-    Search,
-    Folder,
-    File,
-    Drive,
-    Network,
-}
+/// Settings pages, in sidebar order. Keywords let the sidebar search find
+/// settings by the words people use for them.
+const SETTINGS_PAGES: [wiz_ui::settings::SettingsPage<'static>; 4] = [
+    wiz_ui::settings::SettingsPage {
+        id: "sources",
+        title: "Search sources",
+        keywords: &[
+            "drives",
+            "folders",
+            "shares",
+            "network",
+            "windows search",
+            "add",
+            "remove",
+        ],
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "storage",
+        title: "Index storage",
+        keywords: &["location", "move", "compact", "folder", "disk", "database"],
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "launch",
+        title: if cfg!(windows) {
+            "Launch and startup"
+        } else {
+            "Startup"
+        },
+        keywords: if cfg!(windows) {
+            &[
+                "launch shortcut",
+                "global shortcut",
+                "hotkey",
+                "keys",
+                "quick search",
+                "sign in",
+                "login",
+                "startup",
+                "notification",
+            ]
+        } else {
+            &["sign in", "login", "startup", "background"]
+        },
+    },
+    wiz_ui::settings::SettingsPage {
+        id: "appearance",
+        title: "Appearance",
+        keywords: &["theme", "palette", "colors", "colours", "shellwiz"],
+    },
+];
 
-fn glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
-    let point = |x: f32, y: f32| -> Pos2 {
-        pos2(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    let painter = ui.painter();
-    let stroke = Stroke::new(1.55_f32, color);
-    match glyph {
-        Glyph::Search => {
-            painter.circle_stroke(point(0.43, 0.43), 0.27 * rect.width(), stroke);
-            painter.line_segment([point(0.62, 0.64), point(0.92, 0.92)], stroke);
-        }
-        Glyph::Folder => {
-            painter.add(Shape::line(
-                vec![
-                    point(0.07, 0.83),
-                    point(0.07, 0.23),
-                    point(0.36, 0.23),
-                    point(0.47, 0.35),
-                    point(0.94, 0.35),
-                    point(0.94, 0.83),
-                    point(0.07, 0.83),
-                ],
-                stroke,
-            ));
-        }
-        Glyph::File => {
-            painter.add(Shape::line(
-                vec![
-                    point(0.23, 0.92),
-                    point(0.23, 0.08),
-                    point(0.61, 0.08),
-                    point(0.81, 0.28),
-                    point(0.81, 0.92),
-                    point(0.23, 0.92),
-                ],
-                stroke,
-            ));
-            painter.line_segment([point(0.61, 0.09), point(0.61, 0.29)], stroke);
-            painter.line_segment([point(0.61, 0.29), point(0.81, 0.29)], stroke);
-        }
-        Glyph::Drive => {
-            painter.rect_stroke(
-                Rect::from_min_max(point(0.06, 0.2), point(0.94, 0.8)),
-                3,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            painter.line_segment([point(0.08, 0.52), point(0.92, 0.52)], stroke);
-            painter.circle_filled(point(0.77, 0.66), 1.15, color);
-        }
-        Glyph::Network => {
-            painter.line_segment([point(0.5, 0.3), point(0.5, 0.58)], stroke);
-            painter.line_segment([point(0.18, 0.58), point(0.82, 0.58)], stroke);
-            for x in [0.18, 0.82] {
-                painter.line_segment([point(x, 0.58), point(x, 0.71)], stroke);
-                painter.circle_stroke(point(x, 0.82), 2.7, stroke);
-            }
-            painter.circle_stroke(point(0.5, 0.2), 3.1, stroke);
-        }
-    }
+fn glyph(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
+    wiz_ui::icons::paint(ui.painter(), rect, icon, color, color);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Pos2, pos2};
 
     #[test]
     fn drive_cards_wrap_without_overlapping_and_select_from_their_full_rectangles() {
@@ -1276,9 +1334,12 @@ mod tests {
             picker_open: false,
             show_drive_paths: false,
         };
-        for (window_width, columns) in [(480.0, 2), (900.0, 5)] {
+        for (window_width, columns, theme) in [(480.0, 2, None), (900.0, 5, Some(Product::CopyWiz))]
+        {
             let context = egui::Context::default();
-            configure(&context);
+            wiz_ui::configure_product_local(&context, Product::SearchWiz);
+            wiz_ui::theme::apply(&context, Product::SearchWiz, theme);
+            let palette = wiz_ui::palette(&context);
             let mut sources = SourceSelection::default();
             let draw = |sources: &mut SourceSelection, events| {
                 context.run_ui(
@@ -1305,7 +1366,9 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    Shape::Rect(shape) if shape.fill == SURFACE && shape.rect.height() == 65.0 => {
+                    Shape::Rect(shape)
+                        if shape.fill == palette.surface && shape.rect.height() == 65.0 =>
+                    {
                         Some(shape.rect)
                     }
                     _ => None,
@@ -1345,6 +1408,12 @@ mod tests {
                 assert_eq!(sources.roots.last(), Some(&drives[index].path));
             }
             assert_eq!(sources.roots.len(), 3);
+            let selected_cards = draw(&mut sources, Vec::new())
+                .shapes
+                .into_iter()
+                .filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == palette.active && rect.rect.height() == 65.0))
+                .count();
+            assert_eq!(selected_cards, sources.roots.len());
         }
     }
 

@@ -50,15 +50,19 @@ fn launch_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Lau
                     .map_err(|_| "The query must be valid Unicode.")?,
             )
         }
-        Some(_) => return Err("Usage: searchwiz [--search QUERY | --background]"),
+        Some(_) => return Err("Usage: searchwiz [--search QUERY | --background | --version]"),
     };
     if args.next().is_some() {
-        return Err("Usage: searchwiz [--search QUERY | --background]");
+        return Err("Usage: searchwiz [--search QUERY | --background | --version]");
     }
     Ok(launch)
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::args_os().skip(1).eq(["--version"]) {
+        println!("searchwiz {}", env!("CARGO_PKG_VERSION"));
+        return std::process::ExitCode::SUCCESS;
+    }
     let launch = match launch_arguments(std::env::args_os().skip(1)) {
         Ok(launch) => launch,
         Err(error) => {
@@ -98,7 +102,7 @@ fn main() -> std::process::ExitCode {
 
     shell::set_app_identity();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
             .with_app_id("io.github.linkek.findwiz")
             .with_title("SearchWiz")
             .with_visible(!background)
@@ -109,10 +113,15 @@ fn main() -> std::process::ExitCode {
                 eframe::icon_data::from_png_bytes(include_bytes!("../../assets/searchwiz.png"))
                     .expect("valid bundled SearchWiz icon"),
             ),
-        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    match eframe::run_native(
+    // Nobody asked for a window at sign-in, so nobody gets a message about it then.
+    let start = if background {
+        wiz_ui::start::open
+    } else {
+        wiz_ui::start::run
+    };
+    match start(
         "SearchWiz",
         options,
         Box::new(move |creation| {
@@ -128,7 +137,7 @@ fn main() -> std::process::ExitCode {
     ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("SearchWiz could not start. {error}");
+            eprintln!("{error}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -171,6 +180,8 @@ fn matches_drive(root: &Path, drive: &DriveRoot) -> bool {
 }
 
 struct Preferences {
+    appearance_error: Option<String>,
+    nav: wiz_ui::settings::SettingsState,
     sources: SourceSelection,
     index_directory: Option<PathBuf>,
     #[cfg(windows)]
@@ -428,8 +439,7 @@ impl SearchWiz {
                         self.overview_due = Instant::now();
                     }
                     if let Err(error) = result {
-                        self.watch_error =
-                            Some(format!("Could not update the index. {error}. Retrying…"));
+                        self.watch_error = Some(retrying(&error));
                     }
                     if !self.storage_detached
                         && self.watch_due.is_none()
@@ -472,6 +482,9 @@ impl SearchWiz {
                     self.file_action_pending = false;
                     if let Err(error) = result {
                         self.error = Some(error);
+                        // Quick search has closed, so show where the error is.
+                        #[cfg(windows)]
+                        self.reveal_desktop(context, String::new());
                     }
                 }
                 #[cfg(windows)]
@@ -641,7 +654,7 @@ impl SearchWiz {
         }
         self.watch_error = status.failure.map(|error| {
             self.awaiting_update = None;
-            format!("Could not update the index. {error}. Retrying…")
+            retrying(&error)
         });
     }
 
@@ -677,7 +690,7 @@ impl SearchWiz {
                 self.checking = None;
                 self.progress = None;
                 self.awaiting_update = None;
-                self.watch_error = Some(format!("Could not update the index. {error}. Retrying…"));
+                self.watch_error = Some(retrying(&error));
             }
         }
     }
@@ -704,6 +717,8 @@ impl SearchWiz {
     fn open_preferences(&mut self) {
         if self.preferences.is_none() && !self.picker_open {
             self.preferences = Some(Preferences {
+                appearance_error: None,
+                nav: Default::default(),
                 sources: SourceSelection {
                     roots: self.settings.roots.clone(),
                     ..Default::default()
@@ -715,6 +730,13 @@ impl SearchWiz {
                 windows_pending: None,
             });
         }
+    }
+
+    fn shortcut_recording(&self) -> bool {
+        #[cfg(windows)]
+        return self.tray.as_ref().is_some_and(|tray| tray.is_recording());
+        #[cfg(not(windows))]
+        false
     }
 
     fn close_preferences(&mut self) {
@@ -842,6 +864,13 @@ impl eframe::App for SearchWiz {
         let context = root_ui.ctx().clone();
         self.show(root_ui, &context);
     }
+}
+
+/// Some errors are whole sentences and bring their own full stop.
+fn retrying(error: &impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    let error = error.trim_end_matches('.');
+    format!("Could not update the index. {error}. Retrying…")
 }
 
 #[cfg(test)]

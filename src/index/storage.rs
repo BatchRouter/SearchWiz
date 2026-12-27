@@ -234,9 +234,8 @@ impl Index {
         check.stats()?;
         drop(check);
         check_cancel(&cancel)?;
-        output
-            .persist_noclobber(&destination)
-            .map_err(|error| path_error(error.error))?;
+        // Never replaces anything, also on a disk formatted as exFAT or FAT.
+        wiz_base::save::persist_new(output, &destination).map_err(path_error)?;
         Ok(())
     }
 }

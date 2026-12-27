@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 use fs2::FileExt;
 use notify::event::ModifyKind;
 use notify::{Config, EventKind, RecursiveMode, Watcher};
+use rusqlite::ErrorCode;
 use serde::{Deserialize, Serialize};
 
 use crate::index::boundary::Mounts;
@@ -164,6 +165,8 @@ pub fn resolve_roots(roots: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
                 ),
             ));
         }
+        // Fail before the saved folders change if the indexer cannot open this one.
+        readable_root(&path).map_err(io::Error::other)?;
         if !resolved.contains(&path) {
             resolved.push(path);
         }
@@ -224,12 +227,11 @@ fn release_writer() {
     PINNED.with_borrow_mut(|pinned| *pinned = None);
 }
 
-fn with_configured_index<T>(
+fn open_configured_index(
     dir: &Path,
     expected: Option<&Settings>,
     pin: bool,
-    work: impl FnOnce(&mut Index) -> Result<T, ServiceError>,
-) -> Result<T, ServiceError> {
+) -> Result<Index, ServiceError> {
     let stored = load_stored_settings(dir)?;
     if expected.is_some_and(|expected| *expected != stored.settings) {
         return Err(settings_changed().into());
@@ -244,7 +246,7 @@ fn with_configured_index<T>(
     if pin {
         PINNED.with_borrow_mut(|pinned| *pinned = index.pin_memory());
     }
-    work(&mut index)
+    Ok(index)
 }
 
 /// Open the configured index for searching. An index in an older format is
@@ -263,6 +265,38 @@ pub fn open_search_index(dir: &Path) -> Result<Option<Index>, ServiceError> {
         return Ok(Some(Index::open_read_only(&path)?));
     }
     Ok(Some(index))
+}
+
+/// Run `work` on the index. A damaged database is set aside and replaced once.
+fn with_index<T>(
+    dir: &Path,
+    expected: Option<&Settings>,
+    pin: bool,
+    mut work: impl FnMut(&mut Index) -> Result<T, IndexError>,
+) -> Result<T, ServiceError> {
+    let mut attempt = || -> Result<T, ServiceError> {
+        Ok(work(&mut open_configured_index(dir, expected, pin)?)?)
+    };
+    match attempt() {
+        Err(error)
+            if matches!(
+                error.downcast_ref::<IndexError>(),
+                Some(IndexError::Database(database)) if matches!(
+                    database.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+                )
+            ) =>
+        {
+            release_writer();
+            let aside = storage::set_damaged_index_aside(dir)?;
+            eprintln!(
+                "The SearchWiz index was damaged. It is kept as {} and a new one is being built.",
+                aside.display()
+            );
+            attempt()
+        }
+        result => result,
+    }
 }
 
 pub fn load_settings(dir: &Path) -> io::Result<Settings> {
@@ -357,7 +391,7 @@ fn write_settings_file(
         index_store_id,
     })
     .map_err(io::Error::other)?;
-    write_atomic(&settings_path(dir), &data)
+    wiz_base::save::replace(&settings_path(dir), &data)
 }
 
 pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
@@ -374,17 +408,6 @@ pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(dir)
-}
-
-fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::other("No parent directory."))?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    temp.write_all(content)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|error| error.error)?;
-    Ok(())
 }
 
 fn lock(dir: &Path, name: &str) -> io::Result<Option<File>> {
@@ -422,11 +445,11 @@ pub fn refresh_once_with_progress(
     dir: &Path,
     roots: &[PathBuf],
     cancel: &AtomicBool,
-    progress: impl FnMut(IndexProgress),
+    mut progress: impl FnMut(IndexProgress),
 ) -> Result<RebuildReport, ServiceError> {
     let _lock = lock_writer(dir)?;
-    with_configured_index(dir, None, false, |index| {
-        Ok(index.rebuild_live(roots, cancel, progress)?)
+    with_index(dir, None, false, |index| {
+        index.rebuild_live(roots, cancel, &mut progress)
     })
 }
 
@@ -440,7 +463,7 @@ pub fn request_refresh(dir: &Path) -> io::Result<()> {
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed),
     );
-    write_atomic(&dir.join(REFRESH_REQUEST), request.as_bytes())
+    wiz_base::save::replace(&dir.join(REFRESH_REQUEST), request.as_bytes())
 }
 
 fn lock_writer(dir: &Path) -> io::Result<File> {
@@ -645,27 +668,26 @@ pub fn run_background_with_events(
     cancel: &AtomicBool,
     on_event: impl FnMut(BackgroundEvent),
 ) -> Result<(), ServiceError> {
-    run_background_inner(dir, cancel, false, on_event)
+    run_background_inner(dir, cancel, false, UNWATCHED_INTERVAL, on_event)
 }
 
 pub fn run_login_background(dir: &Path, cancel: &AtomicBool) -> Result<(), ServiceError> {
-    run_background_inner(dir, cancel, true, |_| {})
+    run_background_inner(dir, cancel, true, UNWATCHED_INTERVAL, |_| {})
 }
 
 fn apply_changes(dir: &Path, changes: Pending, cancel: &AtomicBool) -> Result<bool, ServiceError> {
     let _lock = lock_writer(dir)?;
-    with_configured_index(dir, None, true, |index| {
-        let paths: Vec<_> = changes.paths.into_iter().collect();
-        match index.apply_file_changes(&paths, cancel)? {
-            FileChanges::Applied { changed } => Ok(changed != 0),
-            FileChanges::RebuildRequired => {
-                for root in changes.roots {
-                    index.refresh_root(&root, cancel)?;
-                }
-                Ok(true)
+    let mut index = open_configured_index(dir, None, true)?;
+    let paths: Vec<_> = changes.paths.into_iter().collect();
+    match index.apply_file_changes(&paths, cancel)? {
+        FileChanges::Applied { changed } => Ok(changed != 0),
+        FileChanges::RebuildRequired => {
+            for root in changes.roots {
+                index.refresh_root(&root, cancel)?;
             }
+            Ok(true)
         }
-    })
+    }
 }
 
 fn refresh_available(
@@ -693,7 +715,7 @@ fn refresh_available(
             Err(error) => return Err(error.into()),
         }
     }
-    let mut report = with_configured_index(dir, Some(settings), true, |index| {
+    let mut report = with_index(dir, Some(settings), true, |index| {
         loop {
             on_event(BackgroundEvent::Unavailable(unavailable.clone()));
             let paths: Vec<_> = available.iter().map(|(_, path)| path.clone()).collect();
@@ -701,16 +723,15 @@ fn refresh_available(
                 on_event(BackgroundEvent::Progress(progress));
             });
             match result {
-                Ok(report) => break Ok(report),
                 Err(IndexError::Root { path, source }) => {
                     let Some(position) = available.iter().position(|(_, root)| root == &path)
                     else {
-                        return Err(IndexError::Root { path, source }.into());
+                        return Err(IndexError::Root { path, source });
                     };
                     let (root, _) = available.remove(position);
                     unavailable.push((root.clone(), source.to_string()));
                 }
-                Err(error) => return Err(error.into()),
+                result => return result,
             }
         }
     })?;
@@ -730,13 +751,12 @@ fn refresh_unwatched(
     emit: &mut dyn FnMut(BackgroundEvent),
 ) -> Result<(), ServiceError> {
     let _lock = lock_writer(dir)?;
-    with_configured_index(dir, None, true, |index| {
-        for root in roots {
-            emit(BackgroundEvent::Checking(Some(root.clone())));
-            index.refresh_root(root, cancel)?;
-        }
-        Ok(())
-    })
+    let mut index = open_configured_index(dir, None, true)?;
+    for root in roots {
+        emit(BackgroundEvent::Checking(Some(root.clone())));
+        index.refresh_root(root, cancel)?;
+    }
+    Ok(())
 }
 
 fn network_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
@@ -752,6 +772,7 @@ fn run_background_inner(
     dir: &Path,
     cancel: &AtomicBool,
     login: bool,
+    unwatched_interval: Duration,
     mut on_event: impl FnMut(BackgroundEvent),
 ) -> Result<(), ServiceError> {
     prepare_state_dir(dir)?;
@@ -773,7 +794,7 @@ fn run_background_inner(
     let mut next_read = Instant::now();
     let mut next_wal_check = Instant::now() + WAL_RETRY_INTERVAL;
     let mut next_periodic = Instant::now();
-    let mut next_unwatched = Instant::now() + UNWATCHED_INTERVAL;
+    let mut next_unwatched = Instant::now() + unwatched_interval;
     let mut next_update = None;
     let mut settings_error = None;
     let mut refresh_request = None;
@@ -808,7 +829,7 @@ fn run_background_inner(
                         }
                         drop(watcher.take());
                         (watcher, unwatched) = start_watcher(&settings, dir, &pending, &sender);
-                        next_unwatched = now + UNWATCHED_INTERVAL;
+                        next_unwatched = now + unwatched_interval;
                         next_periodic = now;
                         configured = Some(settings);
                     }
@@ -867,7 +888,7 @@ fn run_background_inner(
                         network = network_roots(&settings.roots);
                         let finished = Instant::now();
                         next_periodic = finished + RECONCILE_INTERVAL;
-                        next_unwatched = finished + UNWATCHED_INTERVAL;
+                        next_unwatched = finished + unwatched_interval;
                         emit(BackgroundEvent::Updated(Some(report)));
                     }
                     Ok(None) => (),
@@ -915,6 +936,8 @@ fn run_background_inner(
                     .chain(&network)
                     .any(|root| !unavailable.contains(root) && !probe(root));
             if changed_availability {
+                // A refresh that fails leaves the change in place. Wait before looking again.
+                next_unwatched = Instant::now() + unwatched_interval;
                 next_periodic = Instant::now();
                 continue;
             }
@@ -940,7 +963,8 @@ fn run_background_inner(
             }
             emit(BackgroundEvent::Checking(None));
             let finished = Instant::now();
-            next_unwatched = finished + unwatched_delay(finished.duration_since(started));
+            next_unwatched =
+                finished + unwatched_delay(unwatched_interval, finished.duration_since(started));
         }
         let timeout = Duration::from_millis(250);
         let timeout = if settings_error.is_none()
@@ -961,8 +985,8 @@ fn run_background_inner(
     Ok(())
 }
 
-fn unwatched_delay(elapsed: Duration) -> Duration {
-    UNWATCHED_INTERVAL.max(elapsed.saturating_mul(2))
+fn unwatched_delay(interval: Duration, elapsed: Duration) -> Duration {
+    interval.max(elapsed.saturating_mul(2))
 }
 
 #[cfg(test)]
@@ -1008,6 +1032,109 @@ mod tests {
         assert!(background_running(dir.path()).unwrap());
         drop(running);
         assert!(!background_running(dir.path()).unwrap());
+    }
+
+    #[test]
+    fn a_damaged_index_is_set_aside_and_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let files = dir.path().join("files");
+        fs::create_dir(&files).unwrap();
+        fs::write(files.join("sample-note.txt"), b"").unwrap();
+        prepare_state_dir(&state).unwrap();
+        let database = state.join("index.sqlite3");
+        let damaged = [0x5a; 8192];
+        fs::write(&database, damaged).unwrap();
+
+        refresh_once(&state, &[files], &AtomicBool::new(false)).unwrap();
+
+        let index = Index::open_read_only(&database).unwrap();
+        assert_eq!(index.search("sample-note", 10).unwrap().len(), 1);
+        let aside = state.join("index.sqlite3.damaged-1");
+        assert_eq!(fs::read(aside).unwrap(), damaged);
+    }
+
+    #[test]
+    fn an_index_with_a_damaged_segment_is_set_aside_and_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let files = dir.path().join("files");
+        fs::create_dir(&files).unwrap();
+        fs::write(files.join("sample-note.txt"), b"").unwrap();
+        prepare_state_dir(&state).unwrap();
+        let cancel = AtomicBool::new(false);
+        refresh_once(&state, std::slice::from_ref(&files), &cancel).unwrap();
+
+        // SQLite itself finds nothing wrong with this file.
+        let database = state.join("index.sqlite3");
+        let db = rusqlite::Connection::open(&database).unwrap();
+        db.execute("UPDATE segments SET data=x'00', version=version+1", [])
+            .unwrap();
+        drop(db);
+
+        refresh_once(&state, &[files], &cancel).unwrap();
+        let index = Index::open_read_only(&database).unwrap();
+        assert_eq!(index.search("sample-note", 10).unwrap().len(), 1);
+        assert!(state.join("index.sqlite3.damaged-1").exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_below_a_linked_parent_can_be_indexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let folder = base.join("physical/folder");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("sample-note.txt"), b"").unwrap();
+        std::os::unix::fs::symlink(base.join("physical"), base.join("alias")).unwrap();
+        std::os::unix::fs::symlink(&folder, base.join("link")).unwrap();
+
+        // A linked folder itself is refused before anything is saved.
+        assert!(resolve_roots(&[base.join("link")]).is_err());
+        let roots = resolve_roots(&[base.join("alias/folder")]).unwrap();
+        let report = refresh_once(&base.join("state"), &roots, &AtomicBool::new(false)).unwrap();
+        assert_eq!(report.entries, 1);
+    }
+
+    #[test]
+    fn a_returned_folder_is_not_probed_in_a_loop_while_refresh_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let offline = dir.path().join("disconnected");
+        let settings = Settings {
+            roots: vec![offline.clone()],
+            ..Default::default()
+        };
+        save_settings(&state, &settings).unwrap();
+        let cancel = AtomicBool::new(false);
+        let checks = AtomicU64::new(0);
+        thread::scope(|scope| {
+            let (send, receive) = mpsc::channel();
+            let (state, cancel, checks) = (&state, &cancel, &checks);
+            scope.spawn(move || {
+                let interval = Duration::from_millis(100);
+                run_background_inner(state, cancel, false, interval, |event| match event {
+                    BackgroundEvent::Checking(Some(_)) => {
+                        checks.fetch_add(1, Ordering::Relaxed);
+                    }
+                    BackgroundEvent::Updated(Some(_)) => {
+                        let _ = send.send(());
+                    }
+                    _ => {}
+                })
+                .unwrap();
+            });
+            let first = receive.recv_timeout(Duration::from_secs(8));
+            let writer = lock_writer(state);
+            checks.store(0, Ordering::Relaxed);
+            fs::create_dir(&offline).unwrap();
+            thread::sleep(Duration::from_millis(900));
+            cancel.store(true, Ordering::Relaxed);
+            first.unwrap();
+            drop(writer.unwrap());
+        });
+        let checks = checks.load(Ordering::Relaxed);
+        assert!((1..40).contains(&checks), "{checks} checks");
     }
 
     #[test]

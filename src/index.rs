@@ -20,6 +20,7 @@ pub use engine::MemoryPin;
 pub use live::IndexProgress;
 pub use query::{Query, QueryError};
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::error::Error;
@@ -225,6 +226,17 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | extra;
         let database = database_path(path)?;
+        if extra.contains(OpenFlags::SQLITE_OPEN_CREATE) && database != Path::new(":memory:") {
+            match create_private_file(&database) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(IndexError::DatabasePath {
+                        path: database,
+                        source: error,
+                    });
+                }
+                _ => {}
+            }
+        }
         let mut db = Connection::open_with_flags(&database, flags)?;
         db.busy_timeout(wal::WRITER_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -577,8 +589,18 @@ impl Index {
                 return Ok(FileChanges::RebuildRequired);
             }
             let name = tree::name_bytes(name);
-            #[cfg(windows)]
-            if old.is_none() && kind.is_some() && edit.has_case_alias(parent_id, &name) {
+            // Windows, macOS and some Linux mounts resolve a case-only rename's old
+            // spelling too. An existing alias requires enumerating its root to
+            // determine the exact names, including in directories where Windows
+            // enables case-sensitive lookup. A folder spelled in another way has
+            // no entry of its own, so it already stopped at its parent above.
+            if old.is_none()
+                && kind.is_some()
+                && edit
+                    .other_spellings(parent_id, &name)
+                    .iter()
+                    .any(|other| same_entry(&parent.join(tree::name_os(other)), &path))
+            {
                 return Ok(FileChanges::RebuildRequired);
             }
             if let Some((old_id, _)) = old {
@@ -670,6 +692,20 @@ fn database_version(db: &Connection) -> rusqlite::Result<(i32, i32)> {
     )
 }
 
+/// Reserve a new database file. The index lists every filename in its sources,
+/// so other accounts must not be able to read it whatever the folder allows.
+/// SQLite gives its WAL and shared-memory files the same mode.
+pub(crate) fn create_private_file(path: &Path) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map(drop)
+}
+
 fn database_path(path: &Path) -> Result<PathBuf, IndexError> {
     if path == Path::new(":memory:") {
         return Ok(path.to_path_buf());
@@ -716,6 +752,20 @@ fn stored_roots(db: &Connection) -> rusqlite::Result<Vec<(i64, PathBuf)>> {
         .collect()
 }
 
+/// Whether two spellings lead to one file. A case-sensitive folder keeps them apart.
+#[cfg(unix)]
+fn same_entry(first: &Path, second: &Path) -> bool {
+    // Named in full: cap-std's trait has methods of the same names.
+    use std::os::unix::fs::MetadataExt as Unix;
+    let id = |path| fs::symlink_metadata(path).map(|entry| (Unix::dev(&entry), Unix::ino(&entry)));
+    matches!((id(first), id(second)), (Ok(first), Ok(second)) if first == second)
+}
+
+#[cfg(not(unix))]
+fn same_entry(first: &Path, _second: &Path) -> bool {
+    !matches!(fs::symlink_metadata(first), Err(error) if error.kind() == io::ErrorKind::NotFound)
+}
+
 fn root_id_if_accessible(root: &Path) -> bool {
     open_root(root).is_ok()
 }
@@ -737,10 +787,10 @@ fn search_key(text: &str) -> String {
 
 pub(crate) fn normalize_root(path: &Path) -> Result<PathBuf, IndexError> {
     let path = absolute_path(path)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-        // A user-selected folder may be below a standard OS alias such as
-        // /var. Keep the final component for the capability no-follow open.
+        // A user-selected folder may be below an alias such as /var on macOS
+        // or a linked /home. Keep the final component for the no-follow open.
         let parent = fs::canonicalize(parent).map_err(|source| IndexError::Root {
             path: path.clone(),
             source,
@@ -1199,19 +1249,18 @@ fn is_reparse_point(_: &Metadata) -> bool {
     false
 }
 
+/// The bytes of a path as the index keeps them. Unix has them already, and Windows has to make them.
 #[cfg(unix)]
-fn path_bytes(path: &Path) -> &[u8] {
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
     use std::os::unix::ffi::OsStrExt;
-    path.as_os_str().as_bytes()
+    Cow::Borrowed(path.as_os_str().as_bytes())
 }
 
 #[cfg(windows)]
-fn path_bytes(path: &Path) -> Vec<u8> {
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
     use std::os::windows::ffi::OsStrExt;
-    path.as_os_str()
-        .encode_wide()
-        .flat_map(u16::to_le_bytes)
-        .collect()
+    let units = path.as_os_str().encode_wide();
+    Cow::Owned(units.flat_map(u16::to_le_bytes).collect())
 }
 
 #[cfg(test)]

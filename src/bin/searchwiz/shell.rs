@@ -1,11 +1,17 @@
 use std::io;
 use std::path::Path;
 
+/// Called on a worker thread: the system can take seconds.
 pub(super) fn show(path: &Path, reveal: bool) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("The result has no absolute path.".into());
     }
-    show_native(path, reveal).map_err(|error| {
+    let shown = if reveal {
+        wiz_base::reveal::file(path)
+    } else {
+        open(path)
+    };
+    shown.map_err(|error| {
         let action = if reveal { "reveal" } else { "open" };
         format!("Could not {action} this result. {error}")
     })
@@ -24,132 +30,66 @@ pub(super) fn set_app_identity() {
 pub(super) fn set_app_identity() {}
 
 #[cfg(windows)]
-fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr::{null, null_mut};
-    use windows_sys::Win32::System::Com::{
-        COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
-    };
-    use windows_sys::Win32::UI::Shell::{
-        SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows_sys::w;
-
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // This worker owns the COM apartment and frees the Shell-allocated item.
-    unsafe {
-        let initialized = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
-        if initialized < 0 {
-            return Err(io::Error::from_raw_os_error(initialized));
-        }
-        let result = if reveal {
-            let mut item = null_mut();
-            let mut status =
-                SHParseDisplayName(path.as_ptr(), null_mut(), &mut item, 0, null_mut());
-            if status >= 0 {
-                status = SHOpenFolderAndSelectItems(item, 0, null(), 0);
-            }
-            CoTaskMemFree(item.cast());
-            if status < 0 {
-                Err(io::Error::from_raw_os_error(status))
-            } else {
-                Ok(())
-            }
-        } else {
-            let status = ShellExecuteW(
-                null_mut(),
-                w!("open"),
-                path.as_ptr(),
-                null(),
-                null(),
-                SW_SHOWNORMAL,
-            ) as isize;
-            if status <= 32 {
-                Err(io::Error::other(format!("Windows Shell error {status}.")))
-            } else {
-                Ok(())
-            }
-        };
-        CoUninitialize();
-        result
-    }
+fn open(path: &Path) -> io::Result<()> {
+    wiz_base::windows_apps::open(path)
 }
 
 #[cfg(target_os = "macos")]
-fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
-    use std::process::Command;
-
-    let mut command = Command::new("/usr/bin/open");
-    if reveal {
-        command.arg("-R");
-    }
-    if command.arg(path).status()?.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other("Finder could not show this item."))
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn show_native(path: &Path, reveal: bool) -> io::Result<()> {
-    use std::process::{Command, Stdio};
-
-    if reveal
-        && Command::new("gdbus")
-            .args([
-                "call",
-                "--session",
-                "--timeout",
-                "3",
-                "--dest",
-                "org.freedesktop.FileManager1",
-                "--object-path",
-                "/org/freedesktop/FileManager1",
-                "--method",
-                "org.freedesktop.FileManager1.ShowItems",
-            ])
-            .arg(format!("['{}']", file_uri(path)))
-            .arg("''")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    {
-        return Ok(());
-    }
-    let target = if reveal {
-        path.parent().unwrap_or(path)
-    } else {
-        path
-    };
-    if Command::new("xdg-open")
-        .arg(target)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+fn open(path: &Path) -> io::Result<()> {
+    if std::process::Command::new("/usr/bin/open")
+        .arg(path)
         .status()?
         .success()
     {
         Ok(())
     } else {
-        Err(io::Error::other(
-            "The desktop could not open this location.",
-        ))
+        Err(io::Error::other("Finder could not open this item."))
     }
 }
 
 #[cfg(target_os = "linux")]
-fn file_uri(path: &Path) -> String {
-    use std::fmt::Write as _;
-    use std::os::unix::ffi::OsStrExt;
+fn open(path: &Path) -> io::Result<()> {
+    use std::process::{Command, Stdio};
 
-    let mut uri = String::from("file://");
-    for &byte in path.as_os_str().as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
-            uri.push(char::from(byte));
-        } else {
-            write!(uri, "%{byte:02X}").expect("writing to a String");
-        }
+    launch(
+        Command::new("xdg-open")
+            .arg(path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        std::time::Duration::from_secs(2),
+    )
+}
+
+/// `xdg-open` can run the application itself and return only when it closes.
+/// Report a failure that comes early and otherwise take the item as opened.
+#[cfg(target_os = "linux")]
+fn launch(command: &mut std::process::Command, wait: std::time::Duration) -> io::Result<()> {
+    let mut child = command.spawn()?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(child.wait());
+    });
+    if let Ok(status) = receive.recv_timeout(wait)
+        && !status?.success()
+    {
+        return Err(io::Error::other(
+            "The desktop could not open this location.",
+        ));
     }
-    uri
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::launch;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_handler_that_stays_open_does_not_hold_the_action() {
+        let started = Instant::now();
+        launch(Command::new("sleep").arg("1"), Duration::from_millis(20)).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(900));
+        assert!(launch(&mut Command::new("false"), Duration::from_secs(1)).is_err());
+    }
 }

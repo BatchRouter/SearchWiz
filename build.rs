@@ -7,7 +7,7 @@ fn main() {
             .set("ProductName", "SearchWiz")
             .set("CompanyName", "BatchRouter")
             .set("FileDescription", "SearchWiz file finder")
-            .compile_for("searchwiz")
+            .compile()
             .expect("compile the SearchWiz Windows icon resource");
     }
 }

@@ -344,12 +344,12 @@ impl Tree {
             segments[id as usize] = current(id, version).cloned();
         }
         for ((id, _, _), segment) in packed.iter().zip(built) {
+            // Counts as a damaged database, so the service sets it aside and rebuilds.
             segments[*id as usize] = Some(segment.ok_or_else(|| {
-                IndexError::Database(rusqlite::Error::InvalidColumnType(
-                    0,
-                    "segment data".into(),
-                    rusqlite::types::Type::Blob,
-                ))
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                    Some("The index has a damaged segment.".into()),
+                )
             })?);
         }
         let mut view = View {
@@ -1001,11 +1001,15 @@ impl<'t> Edit<'t> {
         None
     }
 
-    /// Children whose folded name equals `name`'s, other spellings included.
-    #[cfg(windows)]
-    pub(super) fn has_case_alias(&mut self, parent: u32, name: &[u8]) -> bool {
+    /// Names of the children that differ from `name` only in case.
+    pub(super) fn other_spellings(&mut self, parent: u32, name: &[u8]) -> Vec<Box<[u8]>> {
         let key = tree::fold(name).into_bytes();
-        !self.children_with_key(parent, &key).is_empty()
+        self.children_with_key(parent, &key)
+            .into_iter()
+            .filter_map(|id| self.node(id))
+            .map(|node| node.name)
+            .filter(|other| **other != *name)
+            .collect()
     }
 
     /// Remove an entry and everything below it. Returns the number removed.

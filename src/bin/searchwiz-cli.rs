@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 use searchwiz::index::{EntryKind, Index, RebuildReport};
 use searchwiz::service::{self, ServiceError};
+use wiz_base::json_text::escape_controls;
+use wiz_base::terminal::escape;
 
 const HELP: &str = "SearchWiz searches a local filename index.
 
@@ -56,7 +58,8 @@ fn main() -> ExitCode {
     match parse(args).and_then(|options| run(&options)) {
         Ok(Some(output)) => {
             let result = if json {
-                writeln!(io::stdout().lock(), "{}", output.data)
+                let data = escape_controls(output.data.to_string());
+                writeln!(io::stdout().lock(), "{data}")
             } else {
                 writeln!(io::stdout().lock(), "{}", output.text)
             };
@@ -72,9 +75,10 @@ fn main() -> ExitCode {
         Ok(None) => ExitCode::SUCCESS,
         Err(error) => {
             if json {
-                eprintln!("{}", json!({"error": error.to_string()}));
+                let data = json!({"error": error.to_string()}).to_string();
+                eprintln!("{}", escape_controls(data));
             } else {
-                eprintln!("SearchWiz: {}", safe_text(&error.to_string()));
+                eprintln!("SearchWiz: {}", escape(&error.to_string(), &[]));
             }
             ExitCode::FAILURE
         }
@@ -195,6 +199,10 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
         "roots" if args.len() == 1 && args[0] == "suggested" => roots(&service::suggested_roots()),
         "status" if args.is_empty() => status(&dir)?,
         "storage" => storage(&dir, args, options.default_storage)?,
+        "background" if args.is_empty() && service::background_running(&dir)? => Output {
+            data: json!({"background_running": true}),
+            text: "A SearchWiz watcher is already running.".into(),
+        },
         "background" if args.is_empty() => {
             service::run_background(&dir, &cancel)?;
             return Ok(None);
@@ -213,7 +221,7 @@ fn roots(paths: &[PathBuf]) -> Output {
         data: json!({"roots": paths.iter().map(|path| path_json(path)).collect::<Vec<_>>() }),
         text: paths
             .iter()
-            .map(|path| safe_text(&path.to_string_lossy()))
+            .map(|path| escape(&path.to_string_lossy(), &[]).into_owned())
             .collect::<Vec<_>>()
             .join("\n"),
     }
@@ -257,6 +265,9 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
         service::compact_configured_index(dir)?;
     }
     let mut settings = service::load_settings(dir)?;
+    let lost = default_storage
+        && service::configured_db_path(dir)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
     if let Some(destination) = destination {
         let mut next = settings.clone();
         next.index_directory = destination;
@@ -275,10 +286,15 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
         }),
         text: format!(
             "Index directory\n  {}\nDatabase\n  {}",
-            safe_text(&index_directory.to_string_lossy()),
-            safe_text(&database.to_string_lossy()),
+            escape(&index_directory.to_string_lossy(), &[]),
+            escape(&database.to_string_lossy(), &[]),
         ),
     };
+    if lost {
+        output.text.push_str(
+            "\nThe previous index could not be reached. The background watcher builds a new one, or run srw rebuild.",
+        );
+    }
     if compact {
         output.data["compacted"] = json!(true);
         output.text.push_str("\nIndex compacted.");
@@ -290,7 +306,7 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
             .push_str("\nPrevious index copy retained at\n  ");
         output
             .text
-            .push_str(&safe_text(&retained.to_string_lossy()));
+            .push_str(&escape(&retained.to_string_lossy(), &[]));
     }
     Ok(output)
 }
@@ -301,7 +317,12 @@ fn report(report: RebuildReport) -> Output {
         report.roots, report.entries, report.skipped,
     );
     let text = std::iter::once(summary)
-        .chain(report.issues.iter().map(|issue| safe_text(issue)))
+        .chain(
+            report
+                .issues
+                .iter()
+                .map(|issue| escape(issue, &[]).into_owned()),
+        )
         .collect::<Vec<_>>()
         .join("\n");
     Output {
@@ -336,7 +357,7 @@ fn search(dir: &Path, query: &str, limit: usize) -> Result<Output, ServiceError>
     Ok(Output {
         text: hits
             .iter()
-            .map(|hit| safe_text(&hit.path.to_string_lossy()))
+            .map(|hit| escape(&hit.path.to_string_lossy(), &[]).into_owned())
             .collect::<Vec<_>>()
             .join("\n"),
         data: json!({"results": data}),
@@ -416,21 +437,9 @@ fn windows_search(args: &[OsString]) -> Result<Output, ServiceError> {
         text: format!(
             "Windows Search scope {} {}.",
             if included { "includes" } else { "excludes" },
-            safe_text(&path.to_string_lossy()),
+            escape(&path.to_string_lossy(), &[]),
         ),
     })
-}
-
-fn safe_text(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    for character in text.chars() {
-        if character.is_control() {
-            output.extend(character.escape_debug());
-        } else {
-            output.push(character);
-        }
-    }
-    output
 }
 
 #[cfg(test)]
@@ -464,6 +473,20 @@ mod tests {
         let output = search(&state, "sample", 3).unwrap();
         assert_eq!(output.data, json!({"results": []}));
         assert!(!state.exists());
+    }
+
+    #[test]
+    fn background_says_when_a_watcher_is_already_running() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = std::fs::File::create(temp.path().join("background.lock")).unwrap();
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
+        let output = run(&Options {
+            state: Some(temp.path().to_owned()),
+            ..parse(vec!["background".into()]).unwrap()
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(output.text, "A SearchWiz watcher is already running.");
     }
 
     #[test]
