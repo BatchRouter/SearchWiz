@@ -6,8 +6,10 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use searchwiz::index::{EntryKind, Index, RebuildReport};
+use searchwiz::index::{EntryKind, Index, KindFilter, RebuildReport};
 use searchwiz::service::{self, ServiceError};
+use wiz_base::json_text::escape_controls;
+use wiz_base::terminal::escape;
 
 const HELP: &str = "SearchWiz searches a local filename index.
 
@@ -16,7 +18,8 @@ Usage: searchwiz-cli [--json] [--state-dir DIR] COMMAND
 
   index DIR [DIR ...]        Choose roots and build the index
   rebuild                    Refresh the index for the saved roots
-  search QUERY [--limit N]   Search the current index (default limit: 100)
+  search QUERY [--limit N] [--kind file|folder]
+                             Search the current index (default limit: 100)
   roots [suggested]          Show configured roots or suggested folders
   status                     Show counts and background-service state
   storage show               Show where the index is stored
@@ -28,6 +31,10 @@ Usage: searchwiz-cli [--json] [--state-dir DIR] COMMAND
   startup enable|disable     Register or unregister at sign-in
   windows-search status DIR  Check Windows Search scope for a folder
   windows-search include DIR Add a folder to the Windows Search scope
+  --json                     Write one JSON result to standard output
+  --state-dir DIR            Use an alternate absolute state folder
+  --progress                 Show index and rebuild progress on standard error
+  --help                     Show this help
   --version                  Show the SearchWiz version
 
 Pass -- before arguments that start with a hyphen.";
@@ -36,6 +43,8 @@ Pass -- before arguments that start with a hyphen.";
 struct Options {
     state: Option<PathBuf>,
     limit: Option<usize>,
+    kind: Option<KindFilter>,
+    progress: bool,
     args: Vec<OsString>,
     default_storage: bool,
     help: bool,
@@ -56,7 +65,10 @@ fn main() -> ExitCode {
     match parse(args).and_then(|options| run(&options)) {
         Ok(Some(output)) => {
             let result = if json {
-                writeln!(io::stdout().lock(), "{}", output.data)
+                let data = escape_controls(output.data.to_string());
+                writeln!(io::stdout().lock(), "{data}")
+            } else if output.text.is_empty() {
+                Ok(())
             } else {
                 writeln!(io::stdout().lock(), "{}", output.text)
             };
@@ -72,9 +84,10 @@ fn main() -> ExitCode {
         Ok(None) => ExitCode::SUCCESS,
         Err(error) => {
             if json {
-                eprintln!("{}", json!({"error": error.to_string()}));
+                let data = json!({"error": error.to_string()}).to_string();
+                eprintln!("{}", escape_controls(data));
             } else {
-                eprintln!("SearchWiz: {}", safe_text(&error.to_string()));
+                eprintln!("SearchWiz: {}", escape(&error.to_string(), &[]));
             }
             ExitCode::FAILURE
         }
@@ -121,6 +134,20 @@ fn parse(args: Vec<OsString>) -> Result<Options, ServiceError> {
                     options.limit = Some(limit);
                     continue;
                 }
+                Some("--kind") => {
+                    options.kind = Some(
+                        match args.next().as_deref().and_then(|value| value.to_str()) {
+                            Some("file") => KindFilter::Files,
+                            Some("folder") => KindFilter::Folders,
+                            _ => return Err("--kind requires file or folder".into()),
+                        },
+                    );
+                    continue;
+                }
+                Some("--progress") => {
+                    options.progress = true;
+                    continue;
+                }
                 Some("--default") => {
                     options.default_storage = true;
                     continue;
@@ -157,6 +184,12 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
     if options.limit.is_some() && command != "search" {
         return Err("--limit is only for search".into());
     }
+    if options.kind.is_some() && command != "search" {
+        return Err("--kind is only for search".into());
+    }
+    if options.progress && !matches!(command, "index" | "rebuild") {
+        return Err("--progress is only for index and rebuild".into());
+    }
     if options.default_storage && !(command == "storage" && args == ["move"]) {
         return Err("--default is only for storage move without a folder".into());
     }
@@ -179,17 +212,17 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
             let mut settings = expected.clone();
             settings.roots.clone_from(&roots);
             service::save_settings_if_current(&dir, &expected, &settings)?;
-            report(service::refresh_once(&dir, &roots, &cancel)?)
+            refresh(&dir, &roots, &cancel, options.progress)?
         }
         "rebuild" if args.is_empty() => {
             let settings = service::load_settings(&dir)?;
-            report(service::refresh_once(&dir, &settings.roots, &cancel)?)
+            refresh(&dir, &settings.roots, &cancel, options.progress)?
         }
         "search" if args.len() == 1 => {
             let query = args[0]
                 .to_str()
                 .ok_or("Search queries must be valid Unicode text.")?;
-            search(&dir, query, options.limit.unwrap_or(100))?
+            search(&dir, query, options.limit.unwrap_or(100), options.kind)?
         }
         "roots" if args.is_empty() => roots(&service::load_settings(&dir)?.roots),
         "roots" if args.len() == 1 && args[0] == "suggested" => roots(&service::suggested_roots()),
@@ -212,12 +245,33 @@ fn run(options: &Options) -> Result<Option<Output>, ServiceError> {
     Ok(Some(output))
 }
 
+fn refresh(
+    dir: &Path,
+    roots: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: bool,
+) -> Result<Output, ServiceError> {
+    let result = service::refresh_once_with_progress(dir, roots, cancel, |sample| {
+        if progress {
+            // A closed standard error must not stop the scan.
+            let _ = writeln!(
+                io::stderr().lock(),
+                "SearchWiz: {} entries seen, {} folders scanned, {} skipped",
+                sample.entries,
+                sample.directories,
+                sample.skipped,
+            );
+        }
+    })?;
+    Ok(report(result))
+}
+
 fn roots(paths: &[PathBuf]) -> Output {
     Output {
         data: json!({"roots": paths.iter().map(|path| path_json(path)).collect::<Vec<_>>() }),
         text: paths
             .iter()
-            .map(|path| safe_text(&path.to_string_lossy()))
+            .map(|path| escape(&path.to_string_lossy(), &[]).into_owned())
             .collect::<Vec<_>>()
             .join("\n"),
     }
@@ -282,8 +336,8 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
         }),
         text: format!(
             "Index directory\n  {}\nDatabase\n  {}",
-            safe_text(&index_directory.to_string_lossy()),
-            safe_text(&database.to_string_lossy()),
+            escape(&index_directory.to_string_lossy(), &[]),
+            escape(&database.to_string_lossy(), &[]),
         ),
     };
     if lost {
@@ -302,7 +356,7 @@ fn storage(dir: &Path, args: &[OsString], default_storage: bool) -> Result<Outpu
             .push_str("\nPrevious index copy retained at\n  ");
         output
             .text
-            .push_str(&safe_text(&retained.to_string_lossy()));
+            .push_str(&escape(&retained.to_string_lossy(), &[]));
     }
     Ok(output)
 }
@@ -313,7 +367,12 @@ fn report(report: RebuildReport) -> Output {
         report.roots, report.entries, report.skipped,
     );
     let text = std::iter::once(summary)
-        .chain(report.issues.iter().map(|issue| safe_text(issue)))
+        .chain(
+            report
+                .issues
+                .iter()
+                .map(|issue| escape(issue, &[]).into_owned()),
+        )
         .collect::<Vec<_>>()
         .join("\n");
     Output {
@@ -327,12 +386,17 @@ fn report(report: RebuildReport) -> Output {
     }
 }
 
-fn search(dir: &Path, query: &str, limit: usize) -> Result<Output, ServiceError> {
-    let db = service::configured_db_path(dir)?;
-    let hits = if db.try_exists()? {
-        Index::open_read_only(&db)?.search(query, limit)?
-    } else {
-        Vec::new()
+fn search(
+    dir: &Path,
+    query: &str,
+    limit: usize,
+    kind: Option<KindFilter>,
+) -> Result<Output, ServiceError> {
+    let hits = match service::open_search_index(dir)? {
+        Some(index) => {
+            index.search_kind_cancellable(query, limit, &AtomicBool::new(false), kind)?
+        }
+        None => Vec::new(),
     };
     let data: Vec<_> = hits
         .iter()
@@ -350,7 +414,7 @@ fn search(dir: &Path, query: &str, limit: usize) -> Result<Output, ServiceError>
     Ok(Output {
         text: hits
             .iter()
-            .map(|hit| safe_text(&hit.path.to_string_lossy()))
+            .map(|hit| escape(&hit.path.to_string_lossy(), &[]).into_owned())
             .collect::<Vec<_>>()
             .join("\n"),
         data: json!({"results": data}),
@@ -430,21 +494,9 @@ fn windows_search(args: &[OsString]) -> Result<Output, ServiceError> {
         text: format!(
             "Windows Search scope {} {}.",
             if included { "includes" } else { "excludes" },
-            safe_text(&path.to_string_lossy()),
+            escape(&path.to_string_lossy(), &[]),
         ),
     })
-}
-
-fn safe_text(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    for character in text.chars() {
-        if character.is_control() {
-            output.extend(character.escape_debug());
-        } else {
-            output.push(character);
-        }
-    }
-    output
 }
 
 #[cfg(test)]
@@ -454,12 +506,15 @@ mod tests {
     #[test]
     fn options_work_before_or_after_the_command_and_respect_literal_arguments() {
         let options = parse(
-            ["--json", "search", "--limit", "3", "--", "-target"]
-                .map(Into::into)
-                .to_vec(),
+            [
+                "--json", "--kind", "file", "search", "--limit", "3", "--", "-target",
+            ]
+            .map(Into::into)
+            .to_vec(),
         )
         .unwrap();
         assert_eq!(options.limit, Some(3));
+        assert_eq!(options.kind, Some(KindFilter::Files));
         assert_eq!(options.args, ["search", "-target"]);
         assert!(
             parse(
@@ -472,10 +527,38 @@ mod tests {
     }
 
     #[test]
+    fn kind_and_progress_options_are_checked() {
+        let invoke = |args: &[&str]| {
+            parse(args.iter().map(OsString::from).collect())
+                .and_then(|options| run(&options))
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            invoke(&["search", "a", "--kind", "symlink"]),
+            Err("--kind requires file or folder".into())
+        );
+        assert_eq!(
+            invoke(&["search", "a", "--kind"]),
+            Err("--kind requires file or folder".into())
+        );
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().to_str().unwrap();
+        assert_eq!(
+            invoke(&["--state-dir", state, "status", "--kind", "file"]),
+            Err("--kind is only for search".into())
+        );
+        assert_eq!(
+            invoke(&["--state-dir", state, "status", "--progress"]),
+            Err("--progress is only for index and rebuild".into())
+        );
+    }
+
+    #[test]
     fn searching_an_empty_state_does_not_create_the_database() {
         let temp = tempfile::tempdir().unwrap();
         let state = temp.path().join("not-created");
-        let output = search(&state, "sample", 3).unwrap();
+        let output = search(&state, "sample", 3, None).unwrap();
         assert_eq!(output.data, json!({"results": []}));
         assert!(!state.exists());
     }

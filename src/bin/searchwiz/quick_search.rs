@@ -71,14 +71,19 @@ fn viewport_id() -> ViewportId {
 }
 
 impl QuickSearch {
-    pub(super) fn open(&mut self, query: &str, from_tray: bool) {
+    pub(super) fn is_open(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// Returns false when it was open already.
+    pub(super) fn open(&mut self, query: &str, from_tray: bool) -> bool {
         if let Some(session) = &self.session {
             let mut session = session.lock().unwrap_or_else(|error| error.into_inner());
             if !session.closing {
                 session.first_draw = None;
                 session.last_activation = None;
                 session.request_focus = true;
-                return;
+                return false;
             }
         }
         self.session = Some(Arc::new(Mutex::new(Session {
@@ -101,6 +106,7 @@ impl QuickSearch {
             error: None,
             actions: Vec::new(),
         })));
+        true
     }
 
     pub(super) fn dismiss(&mut self, context: &egui::Context) {
@@ -115,6 +121,15 @@ impl QuickSearch {
 }
 
 impl SearchWiz {
+    pub(super) fn dismiss_quick_search(&mut self, context: &egui::Context) {
+        let filtered = self.quick_search.is_open() && self.result_kind.is_some();
+        self.quick_search.dismiss(context);
+        if filtered {
+            // The window's filter applies again.
+            self.schedule_search(Duration::ZERO);
+        }
+    }
+
     pub(super) fn show_quick_search(&mut self, context: &egui::Context) {
         let Some(session) = self.quick_search.session.clone() else {
             return;
@@ -137,11 +152,11 @@ impl SearchWiz {
                 }
                 Action::Open(path) => {
                     self.open_path(path, false);
-                    self.quick_search.dismiss(context);
+                    self.dismiss_quick_search(context);
                     return;
                 }
                 Action::Dismiss => {
-                    self.quick_search.dismiss(context);
+                    self.dismiss_quick_search(context);
                     return;
                 }
                 Action::Settings => {
@@ -237,6 +252,10 @@ impl Session {
         // The first focus message can get lost while the window is new, so ask Windows too.
         let window = launcher_window();
         let focused = told || window.is_some_and(|hwnd| hwnd == unsafe { GetForegroundWindow() });
+        if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Comma)) {
+            self.send(&context, Action::Settings);
+            return;
+        }
         let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let now = Instant::now();
         if focused {

@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[path = "searchwiz/desktop_options.rs"]
+mod desktop_options;
 #[path = "searchwiz/drives.rs"]
 mod drives;
 #[cfg(windows)]
@@ -21,11 +23,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use desktop_options::DesktopOptions;
 use drives::DriveRoot;
 use eframe::egui;
-use searchwiz::index::{IndexProgress, RebuildReport};
+use searchwiz::index::{IndexProgress, KindFilter, RebuildReport};
 use searchwiz::service::{self, BackgroundEvent, BackgroundStatus, Settings};
-use worker::{Event, FolderPicker, Overview, SearchResult, Workers};
+use worker::{Event, FolderPicker, Overview, SearchOptions, SearchResult, Startup, Workers};
 
 const INDEX_POLL_INTERVAL: Duration = Duration::from_millis(750);
 const IDLE_INDEX_POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -72,10 +75,16 @@ fn main() -> std::process::ExitCode {
     };
     let background = matches!(launch, Launch::Background);
     #[cfg(windows)]
-    let (tray, tray_error) = match tray::launch(&launch) {
-        Ok(Some(tray)) => (Some(tray), None),
-        Ok(None) => return std::process::ExitCode::SUCCESS,
-        Err(error) => (None, Some(error.to_string())),
+    let (tray, tray_error) = if service::has_state_dir_override() {
+        // One notification icon serves the signed-in user. Handing a search of
+        // another profile to it would search the default index.
+        (None, None)
+    } else {
+        match tray::launch(&launch) {
+            Ok(Some(tray)) => (Some(tray), None),
+            Ok(None) => return std::process::ExitCode::SUCCESS,
+            Err(error) => (None, Some(error.to_string())),
+        }
     };
     #[cfg(windows)]
     let resident = tray.is_some();
@@ -183,6 +192,10 @@ struct Preferences {
     appearance_error: Option<String>,
     nav: wiz_ui::settings::SettingsState,
     sources: SourceSelection,
+    ignore: searchwiz::index::ignore::IgnoreSettings,
+    ignore_path: String,
+    ignore_pattern: String,
+    ignore_error: Option<String>,
     index_directory: Option<PathBuf>,
     #[cfg(windows)]
     windows_search: std::collections::HashMap<PathBuf, Result<bool, String>>,
@@ -194,6 +207,8 @@ struct SearchWiz {
     workers: Workers,
     directory: Option<PathBuf>,
     settings: Settings,
+    desktop_options: DesktopOptions,
+    desktop_options_error: Option<String>,
     suggested: Vec<PathBuf>,
     drives: Option<Vec<DriveRoot>>,
     overview: Option<Overview>,
@@ -214,6 +229,7 @@ struct SearchWiz {
     pending_storage_save: Option<Settings>,
     refresh_pending: bool,
     query: String,
+    result_kind: Option<KindFilter>,
     focus_query: bool,
     generation: u64,
     due: Option<Instant>,
@@ -257,6 +273,8 @@ impl SearchWiz {
             workers: Workers::start(context),
             directory: None,
             settings: Settings::default(),
+            desktop_options: DesktopOptions::default(),
+            desktop_options_error: None,
             suggested: Vec::new(),
             drives: None,
             overview: None,
@@ -277,6 +295,7 @@ impl SearchWiz {
             pending_storage_save: None,
             refresh_pending: false,
             query,
+            result_kind: None,
             focus_query: true,
             generation: 0,
             due: None,
@@ -308,8 +327,19 @@ impl SearchWiz {
     fn poll(&mut self, context: &egui::Context) {
         while let Ok(event) = self.workers.events.try_recv() {
             match event {
-                Event::Started(Ok((directory, settings))) => {
+                Event::Started(Ok(Startup {
+                    directory,
+                    settings,
+                    desktop_options,
+                })) => {
                     self.directory = Some(directory);
+                    match desktop_options {
+                        Ok(options) => self.desktop_options = options,
+                        Err(error) => {
+                            self.desktop_options_error =
+                                Some(format!("Could not load the result limit. {error}"));
+                        }
+                    }
                     self.open_configured_index(&settings);
                     self.onboarding_index_directory
                         .clone_from(&settings.index_directory);
@@ -439,8 +469,7 @@ impl SearchWiz {
                         self.overview_due = Instant::now();
                     }
                     if let Err(error) = result {
-                        self.watch_error =
-                            Some(format!("Could not update the index. {error}. Retrying…"));
+                        self.watch_error = Some(retrying(&error));
                     }
                     if !self.storage_detached
                         && self.watch_due.is_none()
@@ -476,6 +505,13 @@ impl SearchWiz {
                                 sources.add(path, self.drives.as_deref().unwrap_or_default());
                             }
                             FolderPicker::IndexStorage => self.set_index_directory(Some(path)),
+                            FolderPicker::Ignore => {
+                                if let Some(preferences) = &mut self.preferences
+                                    && !preferences.ignore.paths.contains(&path)
+                                {
+                                    preferences.ignore.paths.push(path);
+                                }
+                            }
                         }
                     }
                 }
@@ -534,6 +570,10 @@ impl SearchWiz {
                 if self.workers.search(
                     self.generation,
                     self.query.trim().to_owned(),
+                    SearchOptions {
+                        limit: self.desktop_options.result_limit,
+                        kind: self.active_result_kind(),
+                    },
                     Arc::clone(&cancelled),
                 ) {
                     self.search = Some(cancelled);
@@ -655,7 +695,7 @@ impl SearchWiz {
         }
         self.watch_error = status.failure.map(|error| {
             self.awaiting_update = None;
-            format!("Could not update the index. {error}. Retrying…")
+            retrying(&error)
         });
     }
 
@@ -691,7 +731,7 @@ impl SearchWiz {
                 self.checking = None;
                 self.progress = None;
                 self.awaiting_update = None;
-                self.watch_error = Some(format!("Could not update the index. {error}. Retrying…"));
+                self.watch_error = Some(retrying(&error));
             }
         }
     }
@@ -700,6 +740,33 @@ impl SearchWiz {
         self.reset_search();
         self.due = (self.directory.is_some() && !self.query.trim().is_empty())
             .then(|| Instant::now() + delay);
+    }
+
+    /// The kind filter of the window. Quick search has no filter of its own
+    /// and shares the results, so it sees every kind.
+    fn active_result_kind(&self) -> Option<KindFilter> {
+        #[cfg(windows)]
+        if self.quick_search.is_open() {
+            return None;
+        }
+        self.result_kind
+    }
+
+    fn save_desktop_options(&mut self, options: DesktopOptions) {
+        let Some(directory) = &self.directory else {
+            return;
+        };
+        match options.save(directory) {
+            Ok(()) => {
+                self.desktop_options = options;
+                self.desktop_options_error = None;
+                self.schedule_search(Duration::ZERO);
+            }
+            Err(error) => {
+                self.desktop_options_error =
+                    Some(format!("Could not save the result limit. {error}"));
+            }
+        }
     }
 
     fn reset_search(&mut self) {
@@ -720,6 +787,10 @@ impl SearchWiz {
             self.preferences = Some(Preferences {
                 appearance_error: None,
                 nav: Default::default(),
+                ignore: self.settings.ignore.clone(),
+                ignore_path: String::new(),
+                ignore_pattern: String::new(),
+                ignore_error: None,
                 sources: SourceSelection {
                     roots: self.settings.roots.clone(),
                     ..Default::default()
@@ -741,6 +812,11 @@ impl SearchWiz {
     }
 
     fn close_preferences(&mut self) {
+        // A recording that is left behind would keep the shortcut released.
+        #[cfg(windows)]
+        if let Some(tray) = &mut self.tray {
+            tray.finish_shortcut_edit();
+        }
         self.preferences = None;
         self.focus_query = true;
     }
@@ -865,6 +941,13 @@ impl eframe::App for SearchWiz {
         let context = root_ui.ctx().clone();
         self.show(root_ui, &context);
     }
+}
+
+/// Some errors are whole sentences and bring their own full stop.
+fn retrying(error: &impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    let error = error.trim_end_matches('.');
+    format!("Could not update the index. {error}. Retrying…")
 }
 
 #[cfg(test)]

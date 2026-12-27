@@ -120,7 +120,9 @@ Type what you remember, such as **project**, and use the matching paths to tell 
 
 1. **Choose where to search.** On first launch, select one or more local or network drives. You can also use **Suggested folders**, **Browse…**, or enter an absolute folder path and choose **Add**. On Windows you can enter a UNC share such as `\\NAS\Documents`. On macOS or Linux, connect to the share in your operating system and choose its mounted directory.
 2. **Start indexing and search.** Choose **Start indexing**, then type part of a filename or folder name. Search ignores case, and results appear while entries are still being indexed. The footer shows the entry, folder, and skip counts and the location being scanned.
-3. **Manage your sources.** Open **Settings** and use **Search sources** to change what SearchWiz indexes, then choose **Save sources**. Use **Rebuild index** to rescan your saved sources. To start over, remove all sources and choose **Clear index**.
+
+   Several words must all appear in the name. Use `*.pdf` or `karta*.jpg` for wildcards, `jpg|png` for either, `!tmp` to exclude, and `ext:`, `path:`, `regex:`, `size:` or `dm:` to refine. See the [search syntax](docs/search-syntax.md) for every option.
+3. **Manage your sources.** Open **Settings** and use **Search sources** to change what SearchWiz indexes, then choose **Save sources**. Use **Ignore list** to skip folders, or paths that match a regular expression. Built-in rules already skip operating system folders such as most of `C:\Windows`, caches and temporary files. A search source you add is always indexed. Use **Rebuild index** to rescan your saved sources. To start over, remove all sources and choose **Clear index**.
 
 The desktop app and the command line share one local index for your account. SearchWiz records names and file locations without opening file contents. Saved sources load automatically when SearchWiz opens. The indexer watches for changes while it runs and refreshes sources periodically when it cannot watch them. A rebuild keeps the existing results available while the new index is prepared.
 
@@ -133,6 +135,9 @@ Use `searchwiz-cli` or its shortcut `srw`. Both commands use the same local inde
 ```sh
 srw index "$HOME/Documents" "$HOME/Pictures"
 srw search "project brief"
+srw search "karta*.jpg"
+srw search "ext:pdf;docx report dm:2024"
+srw search "report" --kind file
 srw --json search "report"
 srw status
 ```
@@ -142,7 +147,7 @@ srw status
 | Command | Action |
 | --- | --- |
 | `index <folder> [more folders…]` | Save the folders to search and build the index. |
-| `search <query> [--limit N]` | Print up to 100 matching paths by default. Put `--json` before `search` for structured output. |
+| `search <query> [--limit N] [--kind file\|folder]` | Print up to 100 matching paths by default. `--kind` shows only files or only folders, as `file:` and `folder:` do, and `--limit` counts what remains. Put `--json` before `search` for structured output. |
 | `roots` or `roots suggested` | Show the current folders or suggested folders. |
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
@@ -153,6 +158,8 @@ srw status
 | `background` | Watch folders and update the index in the current terminal. |
 | `startup status`, `startup enable`, `startup disable` | Check or change whether the indexer starts when you sign in. |
 
+Add `--progress` to `index` or `rebuild` to see progress on standard error. Add `--state-dir <folder>` with an absolute path for a separate index and settings. A separate profile has no notification icon, quick search or sign-in startup.
+
 On Windows, `srw windows-search status <folder>` checks whether a folder is in the Windows Search index scope. Use `srw windows-search include <folder>` to request inclusion.
 
 <a name="what-it-does"></a>
@@ -162,6 +169,12 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, SearchWiz uses its own palette.
 
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
+
+### Filter results and set how many to show
+
+Use **All**, **Files** or **Folders** beside the search field. The filter applies before the result limit. **Files** includes links.
+
+Under **Settings → Advanced**, choose at most 50, 100, 250, 500 or 1,000 results for each search. The default is 250. The choice is saved for your profile and applies to the window and to quick search on Windows. Quick search always shows both files and folders.
 
 ### Choose where to store the index
 
@@ -175,9 +188,9 @@ If SearchWiz cannot remove the previous index after a move, `srw storage show` (
 
 Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification area. Type to search, use the arrow keys to select a result, and press **Enter** to open it. Press **Esc** or switch to another window to dismiss quick search.
 
-In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
+Under **Settings → Launch and startup → Launch shortcut**, click the field and press a combination such as **Ctrl+Alt+K**. Press **Esc** to keep the current one. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset to Ctrl+Shift+K** to restore the default.
 
-Choose the cogwheel in quick search to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Choose the cogwheel in quick search, or press **Ctrl+,**, to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 
@@ -187,11 +200,9 @@ Choose the cogwheel in quick search to open **Settings** in the full window, or 
 
 ## Research and benchmarks
 
-SearchWiz uses SQLite for incremental writes, atomic updates, and search results that stay available while the index changes. It stores each parent path once and uses trigrams to narrow queries before checking the full filename. The [design research](docs/design-research.md) covers the alternatives and the update strategy.
+SearchWiz stores the index as a compact tree of names in SQLite, which keeps incremental writes, atomic updates, and search results that stay available while the index changes. Searches scan an in-memory copy of the names on several cores. The [design research](docs/design-research.md) covers the alternatives and the update strategy.
 
-In a paired Windows 11 run with 500,001 synthetic entries, SearchWiz 0.3.0 used **131.0 MiB**, down from **248.6 MiB** in FindWiz 0.2.2. Building and checkpointing took **12.53 seconds**, down from **118.67 seconds** in that run. A static packed prototype was smaller at **45.9 MiB** and took longer to reopen. It did not implement live writes or crash recovery.
-
-The paired run excludes filesystem enumeration and measures warm queries. Some short searches and live renames took longer with the new layout. See the [complete results and limits](docs/performance.md#release-benchmarks) and [commands to reproduce the study](docs/performance.md#reproduce-the-comparison).
+On a real index with 8,748,782 entries, the database shrank from **3.80 GB** in FindWiz 0.2 and **2.22 GB** in SearchWiz 0.3.1 to **70 MB**, converted in place in 22 seconds. Searches on that index took 7–54 ms, and the loaded tree uses about 42 bytes of memory per entry. Selective searches are a few milliseconds slower than with the old trigram index, and one-character searches are much faster. See the [complete results and limits](docs/performance.md) and [commands to reproduce them](docs/performance.md#reproduce-the-comparison).
 
 ## Build from source
 
