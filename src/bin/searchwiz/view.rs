@@ -12,7 +12,8 @@ use super::drives::{self, DriveKind, DriveRoot};
 use super::worker::FolderPicker;
 use super::{SearchWiz, SourceSelection, matches_drive};
 
-use wiz_ui::{Button, Header, Icon, Product, theme};
+use wiz_ui::settings::SettingsWindow;
+use wiz_ui::{Button, Empty, Header, Icon, Notice, Product, SearchField, theme};
 
 const AMBER: Color32 = Color32::from_rgb(246, 180, 95);
 const SEARCH_ID: &str = "searchwiz_query";
@@ -27,7 +28,6 @@ enum ResultAction {
 }
 
 enum SettingsAction {
-    Close,
     Sources(SourceAction),
     Storage(StorageAction),
     Save(Settings),
@@ -89,7 +89,7 @@ impl SearchWiz {
                     .or(self.search_error.as_ref())
                     .or(self.index_error.as_ref())
                 {
-                    ui.colored_label(AMBER, error);
+                    let _ = Notice::error(error).show(ui);
                 }
                 if self.has_index_scope() {
                     self.search_field(ui);
@@ -199,53 +199,18 @@ impl SearchWiz {
     }
 
     fn search_field(&mut self, ui: &mut Ui) {
-        let palette = wiz_ui::palette(ui.ctx());
-        let border = if ui.memory(|memory| memory.has_focus(Id::new(SEARCH_ID))) {
-            palette.accent.gamma_multiply(0.7)
-        } else {
-            palette.line
-        };
-        Frame::new()
-            .fill(palette.surface)
-            .stroke(Stroke::new(1.0_f32, border))
-            .corner_radius(10)
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    glyph(ui, rect, Icon::Search, palette.muted);
-                    let edit = wiz_ui::text_edit(ui, &mut self.query)
-                        .id(Id::new(SEARCH_ID))
-                        .frame(Frame::NONE)
-                        .hint_text("Search for a file or folder")
-                        .desired_width((ui.available_width() - 42.0).max(0.0));
-                    let response = ui.add(edit);
-                    response.widget_info(|| {
-                        WidgetInfo::labeled(
-                            WidgetType::TextEdit,
-                            true,
-                            "Search for a file or folder",
-                        )
-                    });
-                    if self.focus_query && self.preferences.is_none() {
-                        response.request_focus();
-                        self.focus_query = false;
-                    }
-                    let clear = ui
-                        .add_enabled(!self.query.is_empty(), egui::Button::new("×").frame(false))
-                        .on_hover_text("Clear search")
-                        .clicked();
-                    if clear {
-                        self.query.clear();
-                        response.request_focus();
-                    }
-                    if response.changed() || clear {
-                        self.error = None;
-                        self.schedule_search(Duration::from_millis(65));
-                        ui.ctx().request_repaint();
-                    }
-                });
-            });
+        let field =
+            SearchField::new(&mut self.query, "Search for a file or folder").id(Id::new(SEARCH_ID));
+        let response = ui.add(field);
+        if self.focus_query && self.preferences.is_none() {
+            response.request_focus();
+            self.focus_query = false;
+        }
+        if response.changed() {
+            self.error = None;
+            self.schedule_search(Duration::from_millis(65));
+            ui.ctx().request_repaint();
+        }
     }
 
     fn first_run(&mut self, ui: &mut Ui) {
@@ -310,10 +275,7 @@ impl SearchWiz {
     fn search_body(&mut self, ui: &mut Ui) {
         let palette = wiz_ui::palette(ui.ctx());
         if self.query.trim().is_empty() {
-            ui.add_space(14.0);
-            ui.label(
-                RichText::new("Type a name to search your indexed folders.").color(palette.muted),
-            );
+            empty_page(ui, "Type a name to search your indexed folders.", "");
             return;
         }
         if self.results.is_none() && (self.search.is_some() || self.due.is_some()) {
@@ -327,18 +289,16 @@ impl SearchWiz {
             return;
         };
         if results.hits.is_empty() {
-            ui.add_space(14.0);
-            if self.progress.is_some() || self.awaiting_update.is_some() {
-                ui.label(
-                    RichText::new("No matches in the indexed entries yet.").color(palette.muted),
-                );
+            let indexing = self.progress.is_some() || self.awaiting_update.is_some();
+            let (title, sentence) = if indexing {
+                ("No matches in the indexed entries yet.", "")
             } else {
-                ui.label(RichText::new("No matches").size(18.0).strong());
-                ui.label(
-                    RichText::new("Try a shorter name or check your search sources.")
-                        .color(palette.muted),
-                );
-            }
+                (
+                    "No matches",
+                    "Try a shorter name or check your search sources.",
+                )
+            };
+            empty_page(ui, title, sentence);
             return;
         }
         let count = results.hits.len();
@@ -539,22 +499,14 @@ impl SearchWiz {
     }
 
     fn show_preferences(&mut self, context: &egui::Context) {
-        // Escape while recording a shortcut cancels the recording only.
-        let recording = self.shortcut_recording();
-        let screen = context.content_rect();
-        let size = vec2(
-            (screen.width() - 56.0).clamp(420.0, 880.0),
-            (screen.height() - 56.0).clamp(320.0, 640.0),
-        );
-        let response = egui::Modal::new(Id::new("searchwiz_settings"))
-            .frame(card().inner_margin(Margin::same(18)))
-            .show(context, |ui| {
-                ui.set_width(size.x);
-                ui.set_height(size.y);
-                self.preferences_content(ui)
-            });
-        match response.inner {
-            Some(SettingsAction::Close) => self.close_preferences(),
+        let mut action = None;
+        let close = SettingsWindow::new()
+            .size(880.0, 640.0)
+            // Escape while recording a shortcut cancels the recording only.
+            .keep_open(self.shortcut_recording())
+            .busy(self.picker_open || self.settings_pending)
+            .show(context, |ui| action = self.preferences_content(ui));
+        match action {
             Some(SettingsAction::Sources(action)) => self.apply_source_action(action),
             Some(SettingsAction::Storage(action)) => {
                 let initial = self
@@ -565,35 +517,12 @@ impl SearchWiz {
             }
             Some(SettingsAction::Save(settings)) => self.save_settings(settings),
             Some(SettingsAction::SetLogin(enabled)) => self.set_login(enabled),
-            None if response.should_close()
-                && !recording
-                && !self.shortcut_recording()
-                && !self.picker_open
-                && !self.settings_pending =>
-            {
-                self.close_preferences();
-            }
+            None if close => self.close_preferences(),
             None => {}
         }
     }
 
     fn preferences_content(&mut self, ui: &mut Ui) -> Option<SettingsAction> {
-        let mut action = None;
-        ui.horizontal(|ui| {
-            ui.label(wiz_ui::fonts::heading(ui.ctx(), "Settings").size(22.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(
-                        !self.picker_open && !self.settings_pending,
-                        Button::quiet(Icon::Close, "Close"),
-                    )
-                    .clicked()
-                {
-                    action = Some(SettingsAction::Close);
-                }
-            });
-        });
-        ui.add_space(6.0);
         // Leave room for the status line and the save button.
         let footer = wiz_ui::CONTROL_HEIGHT * 2.0 + 24.0;
         let body = vec2(
@@ -601,7 +530,7 @@ impl SearchWiz {
             (ui.available_height() - footer).max(160.0),
         );
         let mut nav = std::mem::take(&mut self.preferences.as_mut()?.nav);
-        let page_action = ui
+        let mut action = ui
             .allocate_ui_with_layout(body, Layout::top_down(Align::Min), |ui| {
                 wiz_ui::settings::settings_view(ui, &mut nav, &SETTINGS_PAGES, |ui, page| {
                     self.settings_page(ui, page)
@@ -611,9 +540,6 @@ impl SearchWiz {
             .inner;
         if let Some(prefs) = &mut self.preferences {
             prefs.nav = nav;
-        }
-        if page_action.is_some() {
-            action = page_action;
         }
         ui.separator();
         if self.settings_pending {
@@ -918,6 +844,21 @@ impl SearchWiz {
     }
 }
 
+/// The page without results. Below a long message in a small window there is
+/// no room for its icon, so the words stand alone.
+fn empty_page(ui: &mut Ui, title: &str, sentence: &str) {
+    if ui.available_height() >= 140.0 {
+        Empty::new(Icon::Search, title, sentence).show(ui);
+        return;
+    }
+    let words = if sentence.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}. {sentence}")
+    };
+    ui.label(RichText::new(words).color(wiz_ui::palette(ui.ctx()).muted));
+}
+
 fn source_controls(
     ui: &mut Ui,
     sources: &mut SourceSelection,
@@ -970,8 +911,13 @@ fn source_controls(
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(17.0), Sense::hover());
                         glyph(ui, rect, Icon::Folder, palette.accent);
                         let width = (ui.available_width() - 84.0).max(70.0);
-                        ui.add_sized([width, 25.0], egui::Label::new(path.as_ref()).truncate())
-                            .on_hover_text(path.as_ref());
+                        // `add_sized` would put a short path in the middle.
+                        let row = Layout::left_to_right(Align::Center);
+                        ui.allocate_ui_with_layout(vec2(width, 25.0), row, |ui| {
+                            ui.set_width(width);
+                            ui.add(egui::Label::new(path.as_ref()).truncate())
+                                .on_hover_text(path.as_ref());
+                        });
                         if ui.button("Remove").clicked() {
                             remove = Some(index);
                         }

@@ -439,8 +439,7 @@ impl SearchWiz {
                         self.overview_due = Instant::now();
                     }
                     if let Err(error) = result {
-                        self.watch_error =
-                            Some(format!("Could not update the index. {error}. Retrying…"));
+                        self.watch_error = Some(retrying(&error));
                     }
                     if !self.storage_detached
                         && self.watch_due.is_none()
@@ -655,7 +654,7 @@ impl SearchWiz {
         }
         self.watch_error = status.failure.map(|error| {
             self.awaiting_update = None;
-            format!("Could not update the index. {error}. Retrying…")
+            retrying(&error)
         });
     }
 
@@ -691,7 +690,7 @@ impl SearchWiz {
                 self.checking = None;
                 self.progress = None;
                 self.awaiting_update = None;
-                self.watch_error = Some(format!("Could not update the index. {error}. Retrying…"));
+                self.watch_error = Some(retrying(&error));
             }
         }
     }
@@ -865,6 +864,13 @@ impl eframe::App for SearchWiz {
         let context = root_ui.ctx().clone();
         self.show(root_ui, &context);
     }
+}
+
+/// Some errors are whole sentences and bring their own full stop.
+fn retrying(error: &impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    let error = error.trim_end_matches('.');
+    format!("Could not update the index. {error}. Retrying…")
 }
 
 #[cfg(test)]
