@@ -168,4 +168,5 @@ main() {
     esac
     printf '%s\n' 'Run "$HOME/.local/bin/srw" --help (or searchwiz-cli), or add "$HOME/.local/bin" to PATH.'
 }
-main "$@"
+# In braces, so that a cut in this line runs nothing either.
+{ main "$@"; }
