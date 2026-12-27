@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::index::boundary::Mounts;
 use crate::index::{
-    FileChanges, Index, IndexError, IndexProgress, RebuildReport, normalize_root, readable_root,
+    FileChanges, Index, IndexError, IndexProgress, MemoryPin, RebuildReport, normalize_root,
+    readable_root,
 };
 use crate::native_paths;
 
@@ -63,6 +64,13 @@ pub struct Settings {
         skip_serializing_if = "Option::is_none"
     )]
     pub index_directory: Option<PathBuf>,
+    /// Folders and patterns the index skips.
+    #[serde(default, skip_serializing_if = "is_default_ignore")]
+    pub ignore: crate::index::ignore::IgnoreSettings,
+}
+
+fn is_default_ignore(ignore: &crate::index::ignore::IgnoreSettings) -> bool {
+    *ignore == crate::index::ignore::IgnoreSettings::default()
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -213,7 +221,24 @@ pub fn configured_db_path(dir: &Path) -> io::Result<PathBuf> {
     storage::existing_database_path(dir, &load_stored_settings(dir)?)
 }
 
-fn open_configured_index(dir: &Path, expected: Option<&Settings>) -> Result<Index, ServiceError> {
+thread_local! {
+    // Opening an index loads its tree into memory. A background thread pins
+    // that memory between change batches; each batch still opens and closes
+    // its own connection, so moving or compacting the file is never blocked.
+    static PINNED: std::cell::RefCell<Option<MemoryPin>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Release the pinned index memory of this thread, for example after the
+/// settings change.
+fn release_writer() {
+    PINNED.with_borrow_mut(|pinned| *pinned = None);
+}
+
+fn open_configured_index(
+    dir: &Path,
+    expected: Option<&Settings>,
+    pin: bool,
+) -> Result<Index, ServiceError> {
     let stored = load_stored_settings(dir)?;
     if expected.is_some_and(|expected| *expected != stored.settings) {
         return Err(settings_changed().into());
@@ -221,21 +246,47 @@ fn open_configured_index(dir: &Path, expected: Option<&Settings>) -> Result<Inde
     let path = storage::existing_database_path(dir, &stored)?;
     let managed = path.parent().expect("index path has a parent");
     let mut index = Index::open(&path)?;
+    index.set_ignore_rules(crate::index::ignore::IgnoreRules::new(
+        &stored.settings.ignore,
+    )?);
     index.exclude_directory(dir)?;
     if stored.settings.index_directory.is_some() {
         index.exclude_directory(managed)?;
     }
+    if pin {
+        PINNED.with_borrow_mut(|pinned| *pinned = index.pin_memory());
+    }
     Ok(index)
+}
+
+/// Open the configured index for searching. An index in an older format is
+/// converted first when no other process is writing it; otherwise the
+/// running writer converts it and search reports that it is converting.
+pub fn open_search_index(dir: &Path) -> Result<Option<Index>, ServiceError> {
+    let path = configured_db_path(dir)?;
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let index = Index::open_read_only(&path)?;
+    if index.needs_upgrade()?
+        && let Ok(_writer) = lock_writer(dir)
+    {
+        drop(Index::open(&path)?);
+        return Ok(Some(Index::open_read_only(&path)?));
+    }
+    Ok(Some(index))
 }
 
 /// Run `work` on the index. A damaged database is set aside and replaced once.
 fn with_index<T>(
     dir: &Path,
     expected: Option<&Settings>,
+    pin: bool,
     mut work: impl FnMut(&mut Index) -> Result<T, IndexError>,
 ) -> Result<T, ServiceError> {
-    let mut attempt =
-        || -> Result<T, ServiceError> { Ok(work(&mut open_configured_index(dir, expected)?)?) };
+    let mut attempt = || -> Result<T, ServiceError> {
+        Ok(work(&mut open_configured_index(dir, expected, pin)?)?)
+    };
     match attempt() {
         Err(error)
             if matches!(
@@ -246,6 +297,7 @@ fn with_index<T>(
                 )
             ) =>
         {
+            release_writer();
             let aside = storage::set_damaged_index_aside(dir)?;
             eprintln!(
                 "The SearchWiz index was damaged. It is kept as {} and a new one is being built.",
@@ -406,7 +458,7 @@ pub fn refresh_once_with_progress(
     mut progress: impl FnMut(IndexProgress),
 ) -> Result<RebuildReport, ServiceError> {
     let _lock = lock_writer(dir)?;
-    with_index(dir, None, |index| {
+    with_index(dir, None, false, |index| {
         index.rebuild_live(roots, cancel, &mut progress)
     })
 }
@@ -635,7 +687,7 @@ pub fn run_login_background(dir: &Path, cancel: &AtomicBool) -> Result<(), Servi
 
 fn apply_changes(dir: &Path, changes: Pending, cancel: &AtomicBool) -> Result<bool, ServiceError> {
     let _lock = lock_writer(dir)?;
-    let mut index = open_configured_index(dir, None)?;
+    let mut index = open_configured_index(dir, None, true)?;
     let paths: Vec<_> = changes.paths.into_iter().collect();
     match index.apply_file_changes(&paths, cancel)? {
         FileChanges::Applied { changed } => Ok(changed != 0),
@@ -673,7 +725,7 @@ fn refresh_available(
             Err(error) => return Err(error.into()),
         }
     }
-    let mut report = with_index(dir, Some(settings), |index| {
+    let mut report = with_index(dir, Some(settings), true, |index| {
         loop {
             on_event(BackgroundEvent::Unavailable(unavailable.clone()));
             let paths: Vec<_> = available.iter().map(|(_, path)| path.clone()).collect();
@@ -709,7 +761,7 @@ fn refresh_unwatched(
     emit: &mut dyn FnMut(BackgroundEvent),
 ) -> Result<(), ServiceError> {
     let _lock = lock_writer(dir)?;
-    let mut index = open_configured_index(dir, None)?;
+    let mut index = open_configured_index(dir, None, true)?;
     for root in roots {
         emit(BackgroundEvent::Checking(Some(root.clone())));
         index.refresh_root(root, cancel)?;
@@ -779,6 +831,7 @@ fn run_background_inner(
                         next_periodic = now;
                     }
                     if configured.as_ref() != Some(&settings) {
+                        release_writer();
                         roots_changed = true;
                         network = network_roots(&settings.roots);
                         if let Some(root) = network.first() {
@@ -1009,6 +1062,30 @@ mod tests {
         assert_eq!(index.search("sample-note", 10).unwrap().len(), 1);
         let aside = state.join("index.sqlite3.damaged-1");
         assert_eq!(fs::read(aside).unwrap(), damaged);
+    }
+
+    #[test]
+    fn an_index_with_a_damaged_segment_is_set_aside_and_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let files = dir.path().join("files");
+        fs::create_dir(&files).unwrap();
+        fs::write(files.join("sample-note.txt"), b"").unwrap();
+        prepare_state_dir(&state).unwrap();
+        let cancel = AtomicBool::new(false);
+        refresh_once(&state, std::slice::from_ref(&files), &cancel).unwrap();
+
+        // SQLite itself finds nothing wrong with this file.
+        let database = state.join("index.sqlite3");
+        let db = rusqlite::Connection::open(&database).unwrap();
+        db.execute("UPDATE segments SET data=x'00', version=version+1", [])
+            .unwrap();
+        drop(db);
+
+        refresh_once(&state, &[files], &cancel).unwrap();
+        let index = Index::open_read_only(&database).unwrap();
+        assert_eq!(index.search("sample-note", 10).unwrap().len(), 1);
+        assert!(state.join("index.sqlite3.damaged-1").exists());
     }
 
     #[cfg(target_os = "linux")]

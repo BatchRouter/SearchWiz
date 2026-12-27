@@ -69,6 +69,19 @@ def check_index(*programs):
             counts = json.loads(says(program, *state, "--json", "index", folder))
             assert counts["roots"] == 1 and counts["skipped"] == 0, counts
             assert found(program, sample.name, *state) == [sample.resolve()]
+            check_kinds(program, folder, state)
+
+
+def check_kinds(program, folder, state):
+    """--kind narrows a search before --limit counts, and --progress leaves the result alone."""
+    (folder / "Café.txt").write_text("a file", encoding="utf-8")
+    (folder / "Café folder").mkdir()
+    rebuilt = subprocess.run([str(word) for word in (program, *state, "--json", "rebuild", "--progress")], check=True, capture_output=True)
+    assert json.loads(rebuilt.stdout)["roots"] == 1 and b"folders scanned" in rebuilt.stderr, rebuilt
+    for kind, shown, expected in ("file", "file", folder / "Café.txt"), ("folder", "directory", folder / "Café folder"):
+        hits = json.loads(says(program, *state, "--json", "search", "CAFÉ", "--kind", kind, "--limit", "1"))["results"]
+        assert len(hits) == 1 and hits[0]["kind"] == shown and Path(hits[0]["path"]).samefile(expected), hits
+    assert says(program, *state, "search", "no-such-name") == ""
 
 
 def older_index(program, work, **more):
