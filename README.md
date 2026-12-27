@@ -137,6 +137,7 @@ srw index "$HOME/Documents" "$HOME/Pictures"
 srw search "project brief"
 srw search "karta*.jpg"
 srw search "ext:pdf;docx report dm:2024"
+srw search "report" --kind file
 srw --json search "report"
 srw status
 ```
@@ -146,7 +147,7 @@ srw status
 | Command | Action |
 | --- | --- |
 | `index <folder> [more folders…]` | Save the folders to search and build the index. |
-| `search <query> [--limit N]` | Print up to 100 matching paths by default. Put `--json` before `search` for structured output. |
+| `search <query> [--limit N] [--kind file\|folder]` | Print up to 100 matching paths by default. `--kind` shows only files or only folders, as `file:` and `folder:` do, and `--limit` counts what remains. Put `--json` before `search` for structured output. |
 | `roots` or `roots suggested` | Show the current folders or suggested folders. |
 | `status` | Report the current index state. |
 | `storage show` | Show the active index folder and database path. |
@@ -157,6 +158,8 @@ srw status
 | `background` | Watch folders and update the index in the current terminal. |
 | `startup status`, `startup enable`, `startup disable` | Check or change whether the indexer starts when you sign in. |
 
+Add `--progress` to `index` or `rebuild` to see progress on standard error. Add `--state-dir <folder>` with an absolute path for a separate index and settings. A separate profile has no notification icon, quick search or sign-in startup.
+
 On Windows, `srw windows-search status <folder>` checks whether a folder is in the Windows Search index scope. Use `srw windows-search include <folder>` to request inclusion.
 
 <a name="what-it-does"></a>
@@ -166,6 +169,12 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, SearchWiz uses its own palette.
 
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
+
+### Filter results and set how many to show
+
+Use **All**, **Files** or **Folders** beside the search field. The filter applies before the result limit. **Files** includes links.
+
+Under **Settings → Advanced**, choose at most 50, 100, 250, 500 or 1,000 results for each search. The default is 250. The choice is saved for your profile and applies to the window and to quick search on Windows. Quick search always shows both files and folders.
 
 ### Choose where to store the index
 
@@ -179,9 +188,9 @@ If SearchWiz cannot remove the previous index after a move, `srw storage show` (
 
 Press **Ctrl+Shift+K** or click the SearchWiz icon in the Windows notification area. Type to search, use the arrow keys to select a result, and press **Enter** to open it. Press **Esc** or switch to another window to dismiss quick search.
 
-In **Settings** under **Global shortcut**, choose **Change shortcut**, type a combination such as `Ctrl+Alt+K`, and choose **Save shortcut**. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset shortcut** to restore the default.
+Under **Settings → Launch and startup → Launch shortcut**, click the field and press a combination such as **Ctrl+Alt+K**. Press **Esc** to keep the current one. If the combination is in use, SearchWiz keeps the previous shortcut. Choose **Reset to Ctrl+Shift+K** to restore the default.
 
-Choose the cogwheel in quick search to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
+Choose the cogwheel in quick search, or press **Ctrl+,**, to open **Settings** in the full window, or choose **Open SearchWiz** from the notification-area icon’s right-click menu. Closing that window leaves SearchWiz running in the notification area. Choose **Quit SearchWiz** from the icon’s menu to exit. Enable **Start SearchWiz when I sign in** in **Settings** to start SearchWiz in the notification area after you sign in to Windows.
 
 ### Search from your desktop launcher
 

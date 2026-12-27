@@ -140,7 +140,7 @@ impl Resident {
     }
 
     /// Stop an unfinished recording and restore the current shortcut.
-    fn finish_shortcut_edit(&mut self, _context: &egui::Context) {
+    pub(super) fn finish_shortcut_edit(&mut self) {
         if self.recorder.is_recording() {
             self.recorder.cancel();
             self.change(Change::Resume);
@@ -603,7 +603,7 @@ impl SearchWiz {
                 Event::Shortcut(shortcut, error) => {
                     resident.shortcut = shortcut;
                     if error.is_none() {
-                        resident.finish_shortcut_edit(context);
+                        resident.finish_shortcut_edit();
                     }
                     resident.shortcut_error = error;
                     resident.shortcut_pending = false;
@@ -614,7 +614,7 @@ impl SearchWiz {
         let close_to_tray =
             context.input(|input| input.viewport().close_requested()) && resident.icon_ready;
         if close_to_tray {
-            resident.finish_shortcut_edit(context);
+            resident.finish_shortcut_edit();
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         // Eframe shows the root after its initial Glow frame regardless of its
@@ -627,7 +627,10 @@ impl SearchWiz {
         }
         match activation {
             Some(Event::QuickSearch { from_tray }) => {
-                self.quick_search.open(&self.query, from_tray);
+                // Search again without the window's filter.
+                if self.quick_search.open(&self.query, from_tray) && self.result_kind.is_some() {
+                    self.schedule_search(Duration::ZERO);
+                }
             }
             Some(Event::Open(query)) => self.reveal_desktop(context, query),
             _ => {}
@@ -639,9 +642,9 @@ impl SearchWiz {
         let Some(resident) = &mut self.tray else {
             return;
         };
-        self.quick_search.dismiss(context);
-        resident.finish_shortcut_edit(context);
+        resident.finish_shortcut_edit();
         resident.hide_after_first_paint = false;
+        self.dismiss_quick_search(context);
         use egui::ViewportCommand as Command;
         context.send_viewport_cmd(Command::Visible(true));
         context.send_viewport_cmd(Command::Minimized(false));
@@ -665,11 +668,14 @@ impl SearchWiz {
             Some("Opens quick search from any app. Click the field, then press the new keys."),
             |ui| {
                 let Some(resident) = &mut self.tray else {
-                    let error = self.tray_error.as_deref().unwrap_or("unavailable");
-                    ui.colored_label(
-                        warning,
-                        format!("Could not start the notification icon. {error}"),
-                    );
+                    if let Some(error) = &self.tray_error {
+                        ui.colored_label(
+                            warning,
+                            format!("Could not start the notification icon. {error}"),
+                        );
+                    } else {
+                        ui.label("The launch shortcut is unavailable for this profile.");
+                    }
                     return;
                 };
                 ui.horizontal(|ui| {
@@ -678,7 +684,9 @@ impl SearchWiz {
                     match shortcut_recorder(ui, &mut resident.recorder, &current, enabled) {
                         Some(Recording::Started) => {
                             resident.shortcut_error = None;
-                            resident.change(Change::Suspend);
+                            if !resident.change(Change::Suspend) {
+                                resident.recorder.cancel();
+                            }
                         }
                         Some(Recording::Recorded(recorded)) => {
                             match Shortcut::from_recording(&recorded) {

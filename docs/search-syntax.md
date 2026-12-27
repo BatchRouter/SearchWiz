@@ -44,7 +44,7 @@ Write a modifier directly before its term, without a space. Modifiers can be com
 | `case:` | Match case exactly. |
 | `regex:` | A [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) on the name, case-insensitive unless combined with `case:`. With `path:` it applies to the full path. |
 | `fuzzy:` | The letters must appear in this order. Useful when you remember part of a name. |
-| `file:` / `folder:` | Restrict results to files or to folders. `files:`, `dir:` and `folders:` also work. |
+| `file:` / `folder:` | Restrict results to files or to folders. `files:`, `dir:` and `folders:` also work. The **All / Files / Folders** list in the window and `srw search --kind file\|folder` add the same restriction to whatever you typed. |
 | `size:` | `size:>10mb`, `size:<=500kb`, `size:1mb..1gb`, `size:empty`. Units are `b`, `kb`, `mb`, `gb` and `tb`, each 1024 times the previous. |
 | `dm:` | Date modified. `dm:today`, `dm:yesterday`, `dm:24h`, `dm:7d`, `dm:2w`, `dm:1y` for recent changes; `dm:2024`, `dm:2024-05`, `dm:2024-05-17` for a period; `dm:>2024-05-01`, `dm:<2024`, `dm:2024-01..2024-03` for comparisons and ranges. Dates use the local time zone. |
 

@@ -48,8 +48,10 @@ pub(super) enum Test {
     Modified(Bounds),
 }
 
+/// What `file:` and `folder:` restrict a search to. Files are everything that
+/// is not a folder, links included.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum KindFilter {
+pub enum KindFilter {
     Files,
     Folders,
 }
@@ -208,6 +210,18 @@ impl Query {
 
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
+    }
+
+    /// Also require every match to be of `kind`, as typing `file:` or
+    /// `folder:` does. The parsed terms keep their meaning, and an empty query
+    /// stays empty, so that a filter alone lists nothing.
+    pub fn require_kind(&mut self, kind: KindFilter) {
+        if !self.is_empty() {
+            self.groups.push(vec![Term {
+                negated: false,
+                test: Test::Kind(kind),
+            }]);
+        }
     }
 
     /// True when a test needs more than the folded name and entry kind.
@@ -831,6 +845,30 @@ mod tests {
         assert!(matches("unknown:text", "an unknown:text file"));
         #[cfg(windows)]
         assert!(matches("c:", "c:"));
+    }
+
+    #[test]
+    fn a_required_kind_keeps_alternatives_and_quotes() {
+        let only = |text: &str, kind| {
+            let mut query = Query::parse(text).unwrap();
+            query.require_kind(kind);
+            query
+        };
+        let files = only("jpg|png", KindFilter::Files);
+        assert!(files.quick_match(b"a.jpg", false));
+        assert!(files.quick_match(b"a.png", false));
+        assert!(!files.quick_match(b"a.png", true));
+        assert!(!files.quick_match(b"a.gif", false));
+        let quoted = only("\"a|b c\"", KindFilter::Folders);
+        assert!(quoted.quick_match(b"a|b c", true));
+        assert!(!quoted.quick_match(b"a|b c", false));
+        assert!(!quoted.quick_match(b"b c", true));
+        // Both restrictions hold, so nothing is a file and a folder.
+        let both = only("folder: src", KindFilter::Files);
+        assert!(!both.quick_match(b"src", true));
+        assert!(!both.quick_match(b"src", false));
+        assert!(only("", KindFilter::Files).is_empty());
+        assert!(only("|", KindFilter::Folders).is_empty());
     }
 
     #[test]
