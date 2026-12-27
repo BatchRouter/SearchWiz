@@ -6,7 +6,7 @@ id = "io.github.linkek.findwiz"
 ewz-id = "com.batchrouter.searchwiz"
 publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
-git-libraries = ["BatchRouter/CoreWiz"]
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz"]
 commands = ["searchwiz-cli", "srw"]
 summary = "Fast local search for files and folders by name"
 description = """
@@ -39,6 +39,9 @@ id = "FC613F00-6C59-4575-8CEC-157B9C1D8964"
 archives = "searchwiz-{system}-portable"
 registry-key = "FindWiz"
 shortcut-id = "io.github.linkek.findwiz"
+
+[install]
+website = true
 
 [test]
 linux = ["cargo check --locked --no-default-features --bins"]

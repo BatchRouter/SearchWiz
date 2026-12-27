@@ -165,7 +165,7 @@ mod platform {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        super::super::write_atomic(&path, content.as_bytes())
+        wiz_base::save::replace(&path, content.as_bytes())
     }
 
     #[cfg(target_os = "macos")]
