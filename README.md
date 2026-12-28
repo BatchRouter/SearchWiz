@@ -166,6 +166,8 @@ On Windows, `srw windows-search status <folder>` checks whether a folder is in t
 
 ## Features
 
+In builds with DesignWiz 0.9 or later, settings groups have borders by default. To hide them in SearchWiz and other compatible Wiz apps, turn off **Show settings borders** in [ShellWiz](https://batchrouter.github.io/ShellWiz/) under **Themes**.
+
 The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, SearchWiz uses its own palette.
 
 SearchWiz keeps a local index of filenames, folder names, and their locations. Your file contents stay unopened.
