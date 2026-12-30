@@ -4,12 +4,11 @@
 
 ## Install
 
-**[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
+**[Download the universal installer for SearchWiz (.ewz)](https://github.com/BatchRouter/SearchWiz/releases/latest/download/SearchWiz-Setup.ewz)**
 
 Windows, macOS and Linux, on x64 and ARM64.
 
-Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick SearchWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
-
+Compare `SearchWiz-Setup.ewz` with the [SHA-256 checksums](https://github.com/BatchRouter/SearchWiz/releases/latest/download/SHA256SUMS) and open it with [ExeWiz](https://batchrouter.github.io/ExeWiz/). You can also install SearchWiz through [StoreWiz](https://batchrouter.github.io/StoreWiz/) or use a native download below. Browse the full catalog on [StartWiz](https://batchrouter.github.io/StartWiz/).
 
 ---
 
@@ -66,10 +65,10 @@ The quick-install commands above fetch these same scripts. You can also download
 **Pick a release or show the setup wizard.** `irm | iex` can’t pass parameters, so run the script as a script block instead:
 
 ```powershell
-& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.11 -Interactive
+& ([scriptblock]::Create((irm https://batchrouter.github.io/SearchWiz/install.ps1))) -Version v0.4.12 -Interactive
 ```
 
-Or set `$env:SEARCHWIZ_VERSION = 'v0.4.11'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.11`.
+Or set `$env:SEARCHWIZ_VERSION = 'v0.4.12'` (and `$env:SEARCHWIZ_INTERACTIVE = '1'`) before running the quick-install command. On macOS and Linux, use `curl -fsSL https://batchrouter.github.io/SearchWiz/install.sh | sh -s -- --version v0.4.12`.
 
 **“install.ps1 is not digitally signed”?** Windows marks downloaded files, and the common `RemoteSigned` execution policy then refuses to run them as scripts. The quick-install command isn’t affected, because it never saves a file. For a downloaded copy, either run it with a one-off bypass, `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`, or clear the download mark with `Unblock-File .\install.ps1` and then run `.\install.ps1`.
 
@@ -122,7 +121,7 @@ Type what you remember, such as **project**, and use the matching paths to tell 
 2. **Start indexing and search.** Choose **Start indexing**, then type part of a filename or folder name. Search ignores case, and results appear while entries are still being indexed. The footer shows the entry, folder, and skip counts and the location being scanned.
 
    Several words must all appear in the name. Use `*.pdf` or `karta*.jpg` for wildcards, `jpg|png` for either, `!tmp` to exclude, and `ext:`, `path:`, `regex:`, `size:` or `dm:` to refine. See the [search syntax](docs/search-syntax.md) for every option.
-3. **Manage your sources.** Open **Settings** and use **Search sources** to change what SearchWiz indexes, then choose **Save sources**. Use **Ignore list** to skip folders, or paths that match a regular expression. Built-in rules already skip operating system folders such as most of `C:\Windows`, caches and temporary files. A search source you add is always indexed. Use **Rebuild index** to rescan your saved sources. To start over, remove all sources and choose **Clear index**.
+3. **Manage your sources.** Open **Settings** and use **Search sources** to change what SearchWiz indexes, then choose **Save sources**. Use **Ignore list** to skip folders, or paths that match a regular expression. On Windows, an exclusion for `C:\Projects\cache` also applies when the scan uses `\\?\C:\Projects`. Refresh the index to clear previously indexed matches. Built-in rules already skip operating system folders such as most of `C:\Windows`, caches and temporary files. A search source you add is always indexed. Use **Rebuild index** to rescan your saved sources. To start over, remove all sources and choose **Clear index**.
 
 The desktop app and the command line share one local index for your account. SearchWiz records names and file locations without opening file contents. Saved sources load automatically when SearchWiz opens. The indexer watches for changes while it runs and refreshes sources periodically when it cannot watch them. A rebuild keeps the existing results available while the new index is prepared.
 
