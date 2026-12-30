@@ -1057,12 +1057,19 @@ fn ignore_rules_skip_folders_and_patterns_in_scans_and_updates() {
 #[cfg(windows)]
 #[test]
 fn ordinary_folder_exclusion_applies_to_verbatim_scan_and_notifications() {
-    let (temp, base) = fixture();
+    let (_temp, base) = fixture();
     let root = base.join("scan");
     let hidden = root.join("cache");
     fs::create_dir_all(&hidden).unwrap();
     file(hidden.join("before.txt"));
-    let ordinary = temp.path().join("scan").join("cache");
+    // A runner's TEMP directory may itself be an alias or short name.
+    // Vary only the verbatim prefix, keeping every actual component identical.
+    let text = hidden.to_str().unwrap();
+    let ordinary = if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{share}"))
+    } else {
+        PathBuf::from(text.strip_prefix(r"\\?\").unwrap())
+    };
     let mut index = Index::open(&base.join("index.sqlite")).unwrap();
     index.set_ignore_rules(
         ignore::IgnoreRules::new(&ignore::IgnoreSettings {
