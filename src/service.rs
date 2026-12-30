@@ -506,11 +506,7 @@ fn watch_key(path: &Path) -> PathBuf {
     {
         // Windows notification paths and canonical paths need not use the
         // same verbatim syntax or drive/directory casing.
-        let text = path.to_string_lossy().to_lowercase();
-        if let Some(unc) = text.strip_prefix(r"\\?\unc\") {
-            return PathBuf::from(format!(r"\\{unc}"));
-        }
-        PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+        crate::native_paths::windows_path_key(path)
     }
     #[cfg(not(windows))]
     path.to_owned()

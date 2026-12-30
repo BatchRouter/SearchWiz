@@ -1053,3 +1053,40 @@ fn ignore_rules_skip_folders_and_patterns_in_scans_and_updates() {
     );
     assert_eq!(index.search("kept", 10).unwrap().len(), 3);
 }
+
+#[cfg(windows)]
+#[test]
+fn ordinary_folder_exclusion_applies_to_verbatim_scan_and_notifications() {
+    let (temp, base) = fixture();
+    let root = base.join("scan");
+    let hidden = root.join("cache");
+    fs::create_dir_all(&hidden).unwrap();
+    file(hidden.join("before.txt"));
+    let ordinary = temp.path().join("scan").join("cache");
+    let mut index = Index::open(&base.join("index.sqlite")).unwrap();
+    index.set_ignore_rules(
+        ignore::IgnoreRules::new(&ignore::IgnoreSettings {
+            use_defaults: false,
+            paths: vec![ordinary],
+            patterns: Vec::new(),
+        })
+        .unwrap(),
+    );
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        index
+            .rebuild(std::slice::from_ref(&root), &cancel)
+            .unwrap()
+            .entries,
+        0
+    );
+    let added = hidden.join("after.txt");
+    file(&added);
+    let kept = root.join("kept.txt");
+    file(&kept);
+    assert_eq!(
+        index.apply_file_changes(&[added, kept], &cancel).unwrap(),
+        FileChanges::Applied { changed: 1 }
+    );
+    assert_eq!(index.search(".txt", 10).unwrap().len(), 1);
+}

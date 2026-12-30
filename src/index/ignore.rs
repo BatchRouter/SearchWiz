@@ -6,6 +6,7 @@
 //! folder skips everything inside it. Rules apply below the configured
 //! search sources, never to a source itself.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
@@ -145,13 +146,14 @@ impl IgnoreRules {
             .filter(|folder| !root_key.starts_with(folder))
             .cloned()
             .collect();
-        let covering: Vec<usize> = match &self.set {
-            Some(set) => root
-                .ancestors()
-                .flat_map(|ancestor| set.matches(&ancestor.to_string_lossy()).into_iter())
-                .collect(),
-            None => Vec::new(),
-        };
+        let mut covering = Vec::new();
+        if let Some(set) = &self.set {
+            for ancestor in root.ancestors() {
+                for spelling in pattern_paths(&ancestor.to_string_lossy()) {
+                    covering.extend(set.matches(&spelling));
+                }
+            }
+        }
         let patterns = self
             .patterns
             .iter()
@@ -170,7 +172,6 @@ impl IgnoreRules {
         if self.is_empty() {
             return false;
         }
-        let text = path.to_string_lossy();
         if !self.folders.is_empty() {
             let candidate = comparable(path);
             if self
@@ -181,9 +182,9 @@ impl IgnoreRules {
                 return true;
             }
         }
-        self.set
-            .as_ref()
-            .is_some_and(|patterns| patterns.is_match(&text))
+        self.set.as_ref().is_some_and(|patterns| {
+            pattern_paths(&path.to_string_lossy()).any(|text| patterns.is_match(&text))
+        })
     }
 
     /// Whether a scan of `root` never reaches `path`, because it or a folder
@@ -197,13 +198,30 @@ impl IgnoreRules {
     }
 }
 
+/// Keep explicitly verbatim regexes working and also try the ordinary spelling
+/// people use for drive-anchored rules. Never change the path used for I/O.
+fn pattern_paths(text: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    let original = std::iter::once(Cow::Borrowed(text));
+    #[cfg(windows)]
+    {
+        original.chain(crate::native_paths::ordinary_windows_path(text))
+    }
+    #[cfg(not(windows))]
+    original
+}
+
 /// Paths compare without case on Windows and macOS, like their file systems.
 fn comparable(path: &Path) -> PathBuf {
-    if cfg!(any(windows, target_os = "macos")) {
-        PathBuf::from(path.to_string_lossy().to_lowercase())
-    } else {
-        path.to_path_buf()
+    #[cfg(windows)]
+    {
+        crate::native_paths::windows_path_key(path)
     }
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    path.to_path_buf()
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -384,6 +402,24 @@ mod tests {
         assert!(rules.ignores(&skipped.join("inner").join("file.txt")));
         assert!(!rules.ignores(&base.join("skip-me-too")));
         assert!(!rules.ignores(&base));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ignore_rules_accept_both_spellings_of_drives_and_shares() {
+        let defaults = rules(&[], &[], true);
+        assert!(defaults.ignores(Path::new(r"\\?\D:\$Recycle.Bin\discarded")));
+        let rules = rules(
+            &[r"C:\cache", r"\\?\UNC\server\share\cache"],
+            &[r"^d:\\scratch\\", r"^\\\\\?\\D:\\explicit\\"],
+            false,
+        );
+        assert!(rules.ignores(Path::new(r"\\?\C:\CACHE\file")));
+        assert!(rules.ignores(Path::new(r"\\server\share\Cache\file")));
+        assert!(rules.ignores(Path::new(r"\\?\D:\scratch\file")));
+        assert!(rules.ignores(Path::new(r"\\?\D:\explicit\file")));
+        let chosen = Path::new(r"\\?\D:\scratch\chosen");
+        assert!(!rules.for_root(chosen).ignores(&chosen.join("file")));
     }
 
     #[test]

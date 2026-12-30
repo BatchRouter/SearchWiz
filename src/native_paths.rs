@@ -2,6 +2,31 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// For comparisons only, never for opening a file. Windows canonicalization
+/// and notifications may add a verbatim prefix to a drive or network path.
+#[cfg(windows)]
+pub(crate) fn ordinary_windows_path(text: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
+    let rest = text.strip_prefix(r"\\?\")?;
+    if rest
+        .get(..4)
+        .is_some_and(|s| s.eq_ignore_ascii_case(r"UNC\"))
+    {
+        Some(Cow::Owned(format!(r"\\{}", &rest[4..])))
+    } else if matches!(rest.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()) {
+        Some(Cow::Borrowed(rest))
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_path_key(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    let key = ordinary_windows_path(&text);
+    PathBuf::from(key.as_deref().unwrap_or(&text).to_lowercase())
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 pub(crate) enum Encoded {
